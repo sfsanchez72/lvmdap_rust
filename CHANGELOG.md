@@ -4,6 +4,17 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on th
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.0.3 (2026-12-28)
+
+- `lvm-dap-clean-st-mw` now draws the two Milky Way foreground maps of the
+  Local Volume refit when `do_plots: 1`, as Python 2.1.6 does: the
+  subtracted MW H-alpha flux (C02) and the [NII]/H-alpha/[OIII] C02 RGB map.
+  3.0.2 refused `do_plots: 1` at that point, so with plots enabled the refit
+  stopped after the archive was written and `lvm-dap-run` reported it
+  incomplete. Plotting errors are printed and do not stop the run, as in
+  Python. Found by the first binned production pilot. Measured values are
+  unchanged.
+
 ## 3.0.2 (2026-12-28)
 
 Final Kuva-based release. The Rust functional inventory is complete.

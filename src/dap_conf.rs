@@ -3573,6 +3573,59 @@ mod plotdig {
 
 /// Write a figure as kuva SVG at the reference path with the extension replaced by `.svg`; without the `plots`
 /// feature only a warning is printed.
+/// dap_clean_st_mw.py 947-966 (`do_plots: 1`): the H-alpha C02 map and the C02 RGB map of the remeasured MW
+/// foreground, read back from the written refit DAP file. Any Python exception inside the block is caught and
+/// printed as `# Unable to plot the remeasured MW foreground: {exc}`; refusals still stop the run.
+pub(crate) fn mw_foreground_maps(dap_file: &std::path::Path, input_header: &crate::pyfits::Header, out_dir: &str,
+                                 label: &str, fig_type: &str) -> Result<(), String> {
+    use crate::pt_tables::GCol;
+    use crate::pyfits::Value;
+    let r = (|| -> Result<(), String> {
+        let read = crate::read_dap::read_dap_file(dap_file, false)?;
+        print!("{}", read.stdout);
+        for w in &read.warnings { eprintln!("UserWarning: {w}"); }
+        let tab = read.table;
+        let keys: Vec<String> = ["[NII]_6583.45", "Halpha_6562.85", "[OIII]_5006.84"].iter().map(|l| format!("flux_{l}_best_C02")).collect();
+        // input_header.get('BINNED', 1) or 1
+        let bin_size = match input_header.get("BINNED") {
+            None => 1.0,
+            Some(Value::Int(0)) => 1.0,
+            Some(Value::Int(v)) => *v as f64,
+            Some(Value::Float(v)) | Some(Value::NpFloat(v)) => if *v == 0.0 { 1.0 } else { *v },
+            Some(Value::Bool(b)) => 1.0f64.max(*b as i64 as f64),
+            Some(o) => return Err(format!("Unsupported: BINNED header value {o:?}")),
+        };
+        let fcol = |n: &str| -> Result<Vec<f64>, String> {
+            if !tab.iter().any(|c| c.0 == n) { return Err(format!("KeyError: '{n}'")); }
+            let c = crate::read_dap::col(&tab, n)?;
+            let mut v: Vec<f64> = match &c.data {
+                GCol::F64(v, _) => v.clone(), GCol::F32(v, _) => v.iter().map(|&x| x as f64).collect(),
+                GCol::Int(v, _) => v.iter().map(|&x| x as f64).collect(), GCol::Bool(v) => v.iter().map(|&x| x as i64 as f64).collect(),
+                GCol::Str(..) => return Err(format!("Unsupported: text column {n} as float")),
+            };
+            if let Some(m) = &c.mask { for (x, &b) in v.iter_mut().zip(m) { if b { *x = f64::NAN; } } }
+            Ok(v)
+        };
+        let (ra, dec) = (fcol("ra")?, fcol("dec")?);
+        let o = crate::plot_map_dap::map_figure(&ra, &dec, &fcol(&keys[1])?, &keys[1], 0.0, 0.0, Some("Subtracted MW Hα flux (C02)"),
+                                                &format!("{label}_{}", keys[1]), "plasma", 8.0, out_dir, fig_type, 0.3, 1.0, bin_size, true)?;
+        for l in &o.printed { println!("{l}"); }
+        if let Some(fig) = &o.fig { save_figure(&fig.filename, || render_map(fig))?; }
+        let cols = [fcol(&keys[0])?, fcol(&keys[1])?, fcol(&keys[2])?];
+        let rgb: Vec<[f64; 3]> = (0..ra.len()).map(|i| [cols[0][i], cols[1][i], cols[2][i]]).collect();
+        let titles = ["[NII] MW", "H$\\alpha$ MW", "[OIII] MW"].map(String::from);
+        let o = crate::plot_map_dap::rgb_figure(&ra, &dec, &rgb, [1.0, 1.0, 6.0], 0.0, 0.0, &titles, &format!("{label}_C02"), 6.0,
+                                                out_dir, "png", 0.35, 1.0, 15.0, true, bin_size, true)?;
+        for l in &o.printed { println!("{l}"); }
+        if let Some(fig) = &o.fig { save_figure(&fig.filename, || render_rgb(fig))?; }
+        Ok(())
+    })();
+    match r {
+        Ok(()) => Ok(()),
+        Err(e) => { println!("# Unable to plot the remeasured MW foreground: {}", py_exc_str(&e)?); Ok(()) }
+    }
+}
+
 fn save_figure(path: &str, svg: impl FnOnce() -> Option<String>) -> Result<(), String> {
     match svg() {
         Some(s) => std::fs::write(crate::plot_vel_map::svg_path(path), s).map_err(|e| format!("OSError: {e}")),

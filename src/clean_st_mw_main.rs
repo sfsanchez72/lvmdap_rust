@@ -8,7 +8,7 @@
 //! interpolation round to float32 once per element; the LSF is float32 (`LSF / 2.354` in float32).
 //!
 //! Refused (Unsupported): a target missing from the Local Volume catalogue (the SIMBAD `query_object` and NED
-//! lookups of `galaxy_redshift` are not ported), `do_plots: 1` (the MW maps of `map_plot_DAP`), `random_seed` None.
+//! lookups of `galaxy_redshift` are not ported), `random_seed` None. `do_plots: 1` draws the MW maps (dap_conf::mw_foreground_maps).
 
 use crate::dap_models::{Tab, TabCol};
 use crate::pt_tables::{read_bintable, GCol, GTable};
@@ -468,6 +468,10 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     crate::mw_archive::archive_mw_component(&dap_file, &out_dir.join(format!("{label}.dap{rsuf}")), &out_dir.join(format!("{label}.model{rsuf}")), component,
                                             &pt_in, &flat(&observed), &plane_out, nw, &model_rows, &model_header, &fg, precision, scale, env.now)?;
     let do_plots = match dict_get(&yaml_config, "do_plots") { None => 0, Some(v) => py_int(v)? };
-    if do_plots == 1 { return Err("Unsupported: do_plots 1 (map_plot_DAP of the remeasured MW foreground) in lvm-dap-clean-st-mw".into()); }
+    if do_plots == 1 {
+        let fig_type = match dict_get(&yaml_config, "out_plot_format") { None => "png".to_string(), Some(PyVal::Str(s)) => s.clone(),
+                                                                          Some(o) => return Err(format!("Unsupported: out_plot_format {o:?}").into()) };
+        crate::dap_conf::mw_foreground_maps(&out_dir.join(format!("{label}.dap{rsuf}")), &input_header, &out_dir.to_string_lossy(), &label, &fig_type)?;
+    }
     Ok(0)
 }
