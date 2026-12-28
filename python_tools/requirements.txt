@@ -1,0 +1,8 @@
+# Python tools kept from LVM-DAP 2.1.6 (not transcribed to Rust; owner decision 2026-12-24).
+# Versions follow the pinned LVM-DAP 2.1.6 pyproject.toml for Python >= 3.11.
+numpy>=1.26.4,<=2.4.6
+scipy>=1.10
+astropy==7.2.0
+matplotlib>=3.7.3,<=3.11.2
+# tkinter is part of CPython; on Debian/Ubuntu install the system package python3-tk.
+# Optional, for the full DAP reader (lvmdap.dap_tools.read_DAP_file): install LVM-DAP 2.1.6 itself.

@@ -1,0 +1,9 @@
+Dashboard figure,Saved product
+aperture-6109.png,runs/cube-aperture/products.p1zEDAp7/coverage-refined/6109.png
+rgb-cube-6109.png,runs/kuva-cube-rgb/evidence.H4RCqkcY/p99-rgb-comparison.png
+rgb-emission-6109.svg,runs/final-rgb-p99/evidence.ic3qgReT/rgb-6109.svg
+spectrum-6109.png,port/figures/dapconf-6109/spectrum_bright.png
+spectrum-9379.png,port/figures/dapconf-9379/spectrum_faint.png
+fit-rust.svg,runs/kuva-fit-figure-oracle-fix/evidence.hyZhrOey/dap-fit-kuva.svg
+flux-residuals-3489.png,runs/cube-e2e/metrics/3489-FLUX.png
+shared-cube-residuals-3489.png,port/figures/cube-semantic-3489/residual-summary.png

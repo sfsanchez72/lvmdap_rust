@@ -1,0 +1,81 @@
+   Compiling lvmdap-rs v0.1.0 (lvmdap-rs)
+    Finished `release` profile [optimized] target(s) in 2.61s
+   Compiling lvmdap-rs v0.1.0 (lvmdap-rs)
+    Finished `release` profile [optimized] target(s) in 0.57s
+     Running unittests src/lib.rs (target/release/build/lvmdap-rs/92457af863bf60d0/out/lvmdap_rs-92457af863bf60d0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/lvm-dap-cube2map.rs (target/release/build/lvmdap-rs/7071a97b407cff0e/out/lvm_dap_cube2map-7071a97b407cff0e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/lvm-dap-info-yaml.rs (target/release/build/lvmdap-rs/f94885b76caa2204/out/lvm_dap_info_yaml-f94885b76caa2204)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/lvm-dap-yaml-edit.rs (target/release/build/lvmdap-rs/26f3199138891e5f/out/lvm_dap_yaml_edit-26f3199138891e5f)
+
+running 1 test
+test tests::nested ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/release/build/lvmdap-rs/bc8ef3d3d4c8b161/out/lvmdap_rs-bc8ef3d3d4c8b161)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/lvmdap-stellar.rs (target/release/build/lvmdap-rs/f6fd9318bd8f7317/out/lvmdap_stellar-f6fd9318bd8f7317)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/science.rs (target/release/build/lvmdap-rs/f4901752947e462f/out/science-f4901752947e462f)
+
+running 9 tests
+test fiber_rng ... ok
+test foreground_and_binning ... ok
+test parabola_and_ccf ... ok
+test aperture_and_groups ... ok
+test isolated_spikes ... ok
+test bounds ... ok
+test seeded_measurement ... ok
+test transformations ... ok
+test signed_blend_and_fixed_velocity ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests lvmdap_rs
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+18 measurements, 108 values, maximum absolute difference 6.750155989720952e-14
+INFO replay, long strings, gzip and missing INFO passed
+Cube flux, RMS, S/N, endpoints, NaNs, simple WCS and gzip passed
+Blend maximum deviations per field [6.27765580e-06 7.75302942e-06 3.97257006e-07 3.63849425e-05
+ 6.28666350e-04 6.06760194e-07]
+Three-point Jacobian differences [6.19458564e-06 5.98357511e-06 3.92969541e-07 1.24578642e-07
+ 7.75624148e-07 4.50483197e-09]
+KNOWN DIFFERENCE: two-point velocity uncertainty exceeds 0.0001 km/s
+Survey YAML, duplicate top-level keys, array override and error handling passed
+Python original vs normalized quadratic delta sigma -8.096017829473112e-06
+grid 17.0 Rust {'row': '0', 'z': '0.0000611080827280563', 'e_z': '0.000004086397110877623', 'sigma_kms': '54.37598688829206', 'e_sigma_kms': '1.5354082056443064', 'chi2': '0.9581395911230531', 'n_pixels': '320', 'z_edge': 'false', 'sigma_edge': 'false'} Python [6.110808164664989e-05, 4.086397110881645e-06, 54.375978792328226, 1.535408205547387, 0.9581395911230531]
+Python original vs normalized quadratic delta sigma 0.0
+grid 145.0 Rust {'row': '0', 'z': '0.00026685127615852164', 'e_z': '0.00026685127615852164', 'sigma_kms': '120', 'e_sigma_kms': '60', 'chi2': '1.8931777660994933', 'n_pixels': '320', 'z_edge': 'true', 'sigma_edge': 'true'} Python [0.00026685127615852164, 0.00026685127615852164, 120.0, 60.0, 1.8931777660994933]
+nnls 17.0 Rust {'row': '0', 'z': '0.000058552800125954104', 'e_z': '0.000003756092211976887', 'sigma_kms': '51.88408043058579', 'e_sigma_kms': '1.6146750158540903', 'chi2': '0.9563021728682077', 'n_pixels': '320', 'z_edge': 'false', 'sigma_edge': 'false'} Python [5.855280012595396e-05, 3.7560922119769e-06, 51.884080430585826, 1.6146750158540735, np.float64(0.956302172868207)]
+nnls 145.0 Rust {'row': '0', 'z': '0.00026685127615852164', 'e_z': '0.00026685127615852164', 'sigma_kms': '120', 'e_sigma_kms': '60', 'chi2': '2.334599965462802', 'n_pixels': '320', 'z_edge': 'true', 'sigma_edge': 'true'} Python [0.00026685127615852164, 0.00026685127615852164, 120.0, 60.0, np.float64(2.3345999654628136)]
+ccf {'row': '0', 'ccf_vel': '16.52159941170567', 'e_ccf_vel': '2.250752039548342', 'ccf_disp': '26.93111442335638', 'e_ccf_disp': '14.975969002071055', 'ccf_peak': '0.9314359168129119', 'ccf_valid': '3'}
+Python CCF [np.float64(16.521599411705598), np.float64(2.250752039548343), np.float64(26.93111442335551), np.float64(14.975969002070892), np.float64(0.9314359168129104), 3]
+grid2 {'row': '0', 'z': '0.0000636655058912669', 'e_z': '0.000004011375535921043', 'sigma_kms': '51.81116791687521', 'e_sigma_kms': '1.5025708466476984', 'chi2': '0.9212829771192952', 'n_pixels': '307', 'z_edge': 'false', 'sigma_edge': 'false'}
+Python two pass {'z': 6.366550646779188e-05, 'e_z': 4.0113755359097745e-06, 'z_at_edge': False, 'sigma': 51.81117405322184, 'e_sigma': 1.502570846678118, 'sigma_at_edge': False, 'chi2': 0.9212829771158458, 'n_pixels': 307, 'av': 0.0, 'n_grid': (17, 13), 'lines_masked': [3987.26], 'pass1': {'z': 6.042077971673262e-05, 'e_z': 1.926819251497329e-05, 'z_at_edge': False, 'sigma': 52.36448675707721, 'e_sigma': 7.257455925334111, 'sigma_at_edge': False, 'chi2': 21.384853646060446, 'n_pixels': 320, 'av': 0.0, 'n_grid': (17, 13), 'lines_masked': []}}

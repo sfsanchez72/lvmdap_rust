@@ -1,0 +1,191 @@
+{
+ "updated": "2026-12-25 13:50 CST",
+ "summary": "Two binned frames compared, both identical to Python in every scientific value: 6109 (MW pointing) and the LMC frame 9379 (Cloud pointing, 109 fibres, 57 bright stellar fibres; Gaia star cleaning on). On 9379 one output type difference was found and fixed (PT column MWCOMP written as int64 instead of int16; values were equal); after the fix the only differences are the input/output paths and the program name. All 21 DR20 Helix figures identical for both frames. Speed corrections (bit-identical): fibre pools on --fiber-workers threads, cblas_ddot of the pinned NumPy OpenBLAS, hardware FMA for the BLAS emulations, reuse of identical template broadenings. Rust 9379: 19:20 against 1:47:07 in Python (2 workers, same cores). Cross-machine 6109: identical on a second i7-14700 node; on a Xeon E5-2630 v3 node 74 Gaia annotation columns differ at <= 6.3e-13 relative (recorded, not urgent). Binned frames only.",
+ "rows": [
+  {
+   "item": "estimate_rss_gas_velocity_map",
+   "status": "VERIFIED",
+   "note": "identical to Python on real frames"
+  },
+  {
+   "item": "filter_spatial_seeds",
+   "status": "VERIFIED",
+   "note": "identical to Python on real frames"
+  },
+  {
+   "item": "filter_joint_spatial_seeds",
+   "status": "VERIFIED",
+   "note": "identical to Python on real frames"
+  },
+  {
+   "item": "interpolate_rsp_coeffs",
+   "status": "VERIFIED",
+   "note": "identical to Python on real frames"
+  },
+  {
+   "item": "interpolate_stellar_field",
+   "status": "VERIFIED",
+   "note": "identical to Python on real frames"
+  },
+  {
+   "item": "propagate_stellar_field_errors",
+   "status": "VERIFIED",
+   "note": "identical to Python on real frames"
+  },
+  {
+   "item": "_dap_yaml / _run_dap_yaml (lvm-dap-conf)",
+   "status": "RUNS, matches on 6109",
+   "note": "compact profile; do_plots prints a warning and skips plots"
+  },
+  {
+   "item": "gaia_star_cleaning",
+   "status": "WIRED, Python reference running",
+   "note": "LMC binned frame 9379"
+  }
+ ],
+ "runs": [
+  {
+   "run": "Python 6109",
+   "wall": "16:30",
+   "max_rss": "948 MB",
+   "note": "reference"
+  },
+  {
+   "run": "Rust 6109 (run 4)",
+   "wall": "14:51",
+   "max_rss": "958 MB",
+   "note": "load ~21 from production jobs; 5:15 at lower load"
+  },
+  {
+   "run": "Rust 6109 (run 5)",
+   "wall": "21:40",
+   "max_rss": "949 MB",
+   "note": "shared CPUs 0-1 with Python 9379; not a timing run"
+  },
+  {
+   "run": "Python 6109, i7-14700 node (Slurm, 2 cores)",
+   "wall": "9:05",
+   "max_rss": "955 MB",
+   "note": "CPU 887 s; identical to node A"
+  },
+  {
+   "run": "Rust 6109, i7-14700 node (Slurm, 2 cores)",
+   "wall": "4:55",
+   "max_rss": "959 MB",
+   "note": "CPU 295 s; identical to Python; fibre pools still serial"
+  },
+  {
+   "run": "Python 6109, Xeon E5-2630 v3 node (2 cores)",
+   "wall": "28:12",
+   "max_rss": "948 MB",
+   "note": "CPU 2746 s; load 33 from NFS D-state processes"
+  },
+  {
+   "run": "Rust 6109, Xeon E5-2630 v3 node (2 cores)",
+   "wall": "10:01",
+   "max_rss": "942 MB",
+   "note": "CPU 600 s (one core); Gaia annotation last-bit differences"
+  },
+  {
+   "run": "Python 9379 (LMC), node A",
+   "wall": "1:47:07",
+   "max_rss": "1006 MB",
+   "note": "reference; 57/109 strong-stellar fibres"
+  },
+  {
+   "run": "Rust 9379 (LMC), node A, corrected build, 2 workers",
+   "wall": "19:20",
+   "max_rss": "1490 MB",
+   "note": "CPU 1529 s (user 1500 + sys 29); timing run; ~1.5 min overlapped a 2-CPU cargo build; Python 1:47:07 on the same cores"
+  },
+  {
+   "run": "Rust 9379, rerun after the MWCOMP fix, 2 workers",
+   "wall": "29:09",
+   "max_rss": "1548 MB",
+   "note": "CPU 1485 s; shared the 2 CPUs with cargo builds, not a timing run; identical to Python"
+  },
+  {
+   "run": "Rust 6109 corrected build, 1 worker, node A",
+   "wall": "4:52",
+   "max_rss": "-",
+   "note": "CPU 167 s (was 588 s); identical to Python"
+  },
+  {
+   "run": "Rust 6109 corrected build, 2 workers, node A",
+   "wall": "3:02",
+   "max_rss": "1419 MB",
+   "note": "CPU 152 s; identical to Python; CPUs shared with 9379"
+  },
+  {
+   "run": "Rust 6109 corrected build, 3 workers, node A",
+   "wall": "2:29",
+   "max_rss": "-",
+   "note": "CPU 142 s; identical to Python"
+  }
+ ],
+ "frames": [
+  {
+   "frame": "9379 (LMC, binned) - Python vs Rust, corrected build",
+   "counts": {
+    "Tables (HDUs)": [
+     69,
+     6
+    ],
+    "Table columns": [
+     16909,
+     6
+    ],
+    "Header cards": [
+     37885,
+     6
+    ],
+    "Images": [
+     11,
+     0
+    ]
+   },
+   "largest": "none - every scientific column and image is bit-identical (the 6 different tables/columns/cards are the INFO path entries and the MODEL COMMENT card)",
+   "differences": [
+    "INFO value/value_yaml (3 DAP files): input YAML path py.yaml vs rs.yaml",
+    "REPLAY (3 DAP files): output_path py/ vs rs/ only",
+    "COMMENT 'OUTPUT <program> FITS' (3 MODEL files): ref_entry.py vs lvm-dap-conf",
+    "UNIXTIME values ignored (keyword, position, type and width compared)",
+    "Fixed during this comparison: PT column MWCOMP was int64 (TFORM K) instead of int16 (I) in the DAP and m_ DAP files"
+   ]
+  },
+  {
+   "frame": "6109 (MW, binned) - Python vs Rust",
+   "counts": {
+    "Tables (HDUs)": [
+     69,
+     6
+    ],
+    "Table columns": [
+     16904,
+     6
+    ],
+    "Header cards": [
+     37872,
+     6
+    ],
+    "Images": [
+     11,
+     0
+    ]
+   },
+   "largest": "none - every numeric column and image is bit-identical (no type/format/unit differences)",
+   "differences": [
+    "INFO value/value_yaml (3 files): input YAML path py.yaml vs rs.yaml",
+    "REPLAY (3 files): output_path py/ vs rs/ only",
+    "COMMENT OUTPUT <program> FITS (3 MODEL files): ref_entry.py vs lvm-dap-conf",
+    "UNIXTIME: value ignored (keyword, position, type and width compared); Gaia query date identical"
+   ]
+  }
+ ],
+ "running": [
+  "lvm-dap-run end-to-end on 6109 (node A, cores 0-1, 2 workers): Python started 13:34, then Rust; then product comparison",
+  "Speed test 6109 on the Xeon E5-2630 v3 node (2 cores, 3 Python + 3 Rust runs alternating, corrected build): Python 1 28:26, Rust 1 3:20, Python 2 30:35, Rust 2 running (node load ~34 from other users)",
+  "verify.sh (build + tests) before committing the lvm-dap-run / lvm-dap-pointing-type binaries and the SIMBAD/NED client (replay 10/10 identical, live test identical)",
+  "Next: mark lvm-dap-conf verified, finish lvm-dap-run, then the do_plots figures (kuva) and the remaining pending items; more frames kept for the final validation"
+ ]
+}

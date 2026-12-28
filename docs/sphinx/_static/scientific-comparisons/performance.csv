@@ -1,0 +1,4 @@
+Command,Frame,Configuration,Python wall min (s),Python wall max (s),Rust wall min (s),Rust wall max (s),Python max RSS (GB),Rust max RSS (GB)
+lvm-dap-run,3489,archived Local Volume run,2615,2615,288,288,0.95,1.53
+lvm-dap-run,6109,archived loaded node,1693,1706,177,200,0.95,1.41
+lvm-dap-conf,9379,archived LMC run,6427,6427,1160,1160,1.01,1.49

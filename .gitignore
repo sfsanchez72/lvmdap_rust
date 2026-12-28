@@ -1,0 +1,15 @@
+/target/
+__pycache__/
+.venv/
+
+# Release archive: kept locally, checksum in docs/LVMDAP_Rust_0.1.0.zip.sha256
+/LVMDAP_Rust_0.1.0.zip
+# Local runs and large data (bundled test FITS under tests/reference stay tracked)
+/runs/
+*.log.tmp
+.idea/
+.vscode/
+
+# Local Claude Code settings and controller config
+.claude/settings.local.json
+controller/controller.toml

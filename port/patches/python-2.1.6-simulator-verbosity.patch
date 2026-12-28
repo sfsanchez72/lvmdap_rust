@@ -1,0 +1,37 @@
+--- a/lvmdap/modelling/auto_rsp_tools.py
++++ b/lvmdap/modelling/auto_rsp_tools.py
+@@ -631,7 +631,7 @@
+         # guided_sigma=None,
+         ratio=True, spec_id=None, y_ratio=None, guided_errors=None, fit_sigma_rnd=True,
+         fit_gas=True, losvd_rnd_medres_merit=False, verbose=None, sps_class=StPopSynt,
+-        SPS_master=None,bin_AV=51,SN_CUT=  2, coeffs_input=None, *, lvmdap_dir=None):
++        SPS_master=None,bin_AV=51,SN_CUT=  2, coeffs_input=None, *, lvmdap_dir=None, full_verbose=0):
+ 
+     """Build a stellar and optional gas model for one spectrum.
+ 
+@@ -847,7 +847,7 @@
+     msg_cut = f' - cut value: {cf.CUT_MEDIAN_FLUX:6.4f}'
+     if cf.CUT_MEDIAN_FLUX == 0:
+         msg_cut = ' - Warning: no cut (CUT_MEDIAN_FLUX = 0)'
+-    print_verbose(f'-> median raw flux = {SPS.median_flux:6.4f}{msg_cut}', verbose=self.verbose)
++    print_verbose(f'-> median raw flux = {SPS.median_flux:6.4f}{msg_cut}', verbose=verbose)
+     SPS.cut = False
+     # valid_flux = 2 - everything OK
+     # valid_flux = 1 - missing valid flux (flux > 0) inside nl-fit wavelength window.
+@@ -863,13 +863,13 @@
+     SPS.valid_flux=1
+     SPS.best_redshift = cf.redshift
+     SPS.e_redshift = 0.0
+-    print_verbose(f'- Redshift: {SPS.best_redshift:.8f} +- {SPS.e_redshift:.8f}', verbose=self.verbose)
++    print_verbose(f'- Redshift: {SPS.best_redshift:.8f} +- {SPS.e_redshift:.8f}', verbose=verbose)
+     SPS.best_sigma = cf.sigma
+     SPS.e_sigma = 0.0
+-    print_verbose(f'- Sigma:    {SPS.best_sigma:.8f} +- {SPS.e_sigma:.8f}', verbose=self.verbose)
++    print_verbose(f'- Sigma:    {SPS.best_sigma:.8f} +- {SPS.e_sigma:.8f}', verbose=verbose)
+     SPS.best_Av = cf.AV
+     SPS.e_Av = 0.0
+-    print_verbose(f'- Av:    {SPS.best_Av:.8f} +- {SPS.e_Av:.8f}', verbose=self.verbose)
++    print_verbose(f'- Av:    {SPS.best_Av:.8f} +- {SPS.e_Av:.8f}', verbose=verbose)
+     SPS.spectra['raw_flux_no_gas']=SPS.spectra['orig_flux']
+     min_chi_sq_now = SPS.rsp_model(coeffs_input)
+     model_ssp_min = SPS.spectra['model_ssp_min']

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LVM-DAP scientific comparisons</title>
+<style>
+body { max-width: 76rem; margin: 2rem auto; padding: 0 1.2rem; font: 1rem/1.5 system-ui; color: #182b34; }
+h1, h2 { line-height: 1.15; }
+a { color: #105a78; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.table { overflow: auto; }
+th, td { border-bottom: 1px solid #cbd7dc; padding: .4rem .55rem; text-align: left; }
+th { background: #ecf3f6; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.1rem; }
+figure { margin: 0; border: 1px solid #cbd7dc; padding: .8rem; }
+figure img { display: block; width: 100%; height: auto; }
+figcaption { margin-top: .7rem; font-size: .95rem; }
+</style>
+<main>
+<h1>LVM-DAP scientific comparisons</h1>
+<p>Saved comparisons of the native Rust implementation with LVM-DAP Python 2.1.6 at
+<code>8d5549427a5dfd86f21f1d017831c024d18ea1d9</code>. Results below refer to the recorded inputs,
+binaries and configurations. See <a href="figure-sources.csv">figure provenance</a>.</p>
+<h2>Cube reconstruction</h2>
+<p>Across four independently reconstructed binned pointings, 396,578,295 of 396,583,980 stored
+values (99.9985665%) were bit-identical. Masks and wavelength arrays matched.
+The reported maximum sky-coordinate separation was 9.17 × 10<sup>−10</sup> arcsec.
+The owner accepted scientific equivalence for these reconstruction pairs.</p>
+<div class="table"><table><thead><tr><th>Frame</th><th>Extension</th><th>Voxels</th><th>Bit-identical</th><th>Differing</th><th>Max |Δ|</th><th>Max |Δ|/σ</th><th>NaN mismatches</th><th>Mask mismatches</th></tr></thead><tbody>
+<tr><td>3489</td><td>FLUX</td><td>19,829,199</td><td>19,826,308</td><td>2,891</td><td>8.674e-19</td><td>8.408e-06</td><td>0</td><td>0</td></tr>
+<tr><td>3489</td><td>IVAR</td><td>19,829,199</td><td>19,828,309</td><td>890</td><td>3.778e+22</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>3489</td><td>SKY</td><td>19,829,199</td><td>19,828,874</td><td>325</td><td>4.337e-19</td><td>2.676e-05</td><td>0</td><td>0</td></tr>
+<tr><td>3489</td><td>LSF</td><td>19,829,199</td><td>19,829,199</td><td>0</td><td>0</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>3489</td><td>MASK</td><td>19,829,199</td><td>19,829,199</td><td>0</td><td>0</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>6101</td><td>FLUX</td><td>19,829,199</td><td>19,828,765</td><td>434</td><td>6.776e-21</td><td>1.456e-06</td><td>0</td><td>0</td></tr>
+<tr><td>6101</td><td>IVAR</td><td>19,829,199</td><td>19,829,135</td><td>64</td><td>1.889e+22</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>6101</td><td>SKY</td><td>19,829,199</td><td>19,829,184</td><td>15</td><td>1.084e-19</td><td>1.212e-05</td><td>0</td><td>0</td></tr>
+<tr><td>6101</td><td>LSF</td><td>19,829,199</td><td>19,829,198</td><td>1</td><td>1.192e-07</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>6101</td><td>MASK</td><td>19,829,199</td><td>19,829,199</td><td>0</td><td>0</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>6109</td><td>FLUX</td><td>19,829,199</td><td>19,828,760</td><td>439</td><td>5.421e-20</td><td>6.584e-06</td><td>0</td><td>0</td></tr>
+<tr><td>6109</td><td>IVAR</td><td>19,829,199</td><td>19,828,998</td><td>201</td><td>9.445e+21</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>6109</td><td>SKY</td><td>19,829,199</td><td>19,829,129</td><td>70</td><td>4.337e-19</td><td>1.601e-05</td><td>0</td><td>0</td></tr>
+<tr><td>6109</td><td>LSF</td><td>19,829,199</td><td>19,829,199</td><td>0</td><td>0</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>6109</td><td>MASK</td><td>19,829,199</td><td>19,829,199</td><td>0</td><td>0</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>9379</td><td>FLUX</td><td>19,829,199</td><td>19,829,041</td><td>158</td><td>1.084e-19</td><td>8.489e-06</td><td>0</td><td>0</td></tr>
+<tr><td>9379</td><td>IVAR</td><td>19,829,199</td><td>19,829,041</td><td>158</td><td>1.889e+22</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>9379</td><td>SKY</td><td>19,829,199</td><td>19,829,161</td><td>38</td><td>5.421e-20</td><td>5.311e-06</td><td>0</td><td>0</td></tr>
+<tr><td>9379</td><td>LSF</td><td>19,829,199</td><td>19,829,198</td><td>1</td><td>1.192e-07</td><td>—</td><td>0</td><td>0</td></tr>
+<tr><td>9379</td><td>MASK</td><td>19,829,199</td><td>19,829,199</td><td>0</td><td>0</td><td>—</td><td>0</td><td>0</td></tr>
+</tbody></table></div>
+<p>σ uses the Python FLUX inverse variance. For SKY it is an observational proxy.
+An em dash indicates the statistic is unavailable or inapplicable.
+<a href="cube-reconstruction.csv">Download reconstruction metrics</a>.</p>
+<div class="figures"><figure><a href="flux-residuals-3489.png"><img src="flux-residuals-3489.png" alt="Cube reconstruction FLUX residuals for 3489" loading="lazy"></a><figcaption><strong>Cube reconstruction FLUX residuals for 3489</strong>. The saved figure includes the wavelength distribution of differences and a histogram of nonzero residuals.</figcaption></figure></div>
+<h2>Aperture normalization and RGB</h2>
+<p>The legacy binned diagnostic varies with contributing aperture membership.
+The saved analytical controls cover binned and single-fibre cases. The real unbinned
+single-fibre aperture comparison is unavailable.</p>
+<div class="figures"><figure><a href="aperture-6109.png"><img src="aperture-6109.png" alt="Binned 6109 aperture diagnostic" loading="lazy"></a><figcaption><strong>Binned 6109 aperture diagnostic</strong>. The saved Hα comparison uses a 32 × 32 coverage subdivision and a 5% minimum coverage. The legacy display is divided by the nominal full-aperture size. The correction uses the measured aperture area. This is an aperture diagnostic.</figcaption></figure>
+<figure><a href="rgb-cube-6109.png"><img src="rgb-cube-6109.png" alt="Cube passband RGB for 6109" loading="lazy"></a><figcaption><strong>Cube passband RGB for 6109</strong>. Python and Rust matched every RGB byte on the saved fixture. Each channel uses its own p99 display limit.</figcaption></figure>
+<figure><a href="rgb-emission-6109.svg"><img src="rgb-emission-6109.svg" alt="BEST emission-line RGB for 6109" loading="lazy"></a><figcaption><strong>BEST emission-line RGB for 6109</strong>. All 109 saved rows were plotted with per-channel p99 display scaling.</figcaption></figure></div>
+<h2>Full-frame spectra and shared-input fits</h2>
+<div class="figures"><figure><a href="spectrum-6109.png"><img src="spectrum-6109.png" alt="Representative binned 6109 spectrum" loading="lazy"></a><figcaption><strong>Representative binned 6109 spectrum</strong>. Saved full-frame lvm-dap-conf comparison, showing a bright fitted spectrum.</figcaption></figure>
+<figure><a href="spectrum-9379.png"><img src="spectrum-9379.png" alt="Representative binned 9379 spectrum" loading="lazy"></a><figcaption><strong>Representative binned 9379 spectrum</strong>. Saved full-frame lvm-dap-conf comparison, showing a faint fitted spectrum.</figcaption></figure>
+<figure><a href="fit-rust.svg"><img src="fit-rust.svg" alt="Kuva spectral fit and stellar population diagnostic" loading="lazy"></a><figcaption><strong>Kuva spectral fit and stellar population diagnostic</strong>. The saved numerical figure check compares observed and model steps, the joint density, marginal densities and guide locations.</figcaption></figure></div>
+<p>The archived 3489 survey run matched the first pass and the Local Volume refit C01
+products. Its archived Milky Way foreground comparison found a one-ULP input variance
+difference at one spectrum sample and recorded the affected C02 quantities.</p>
+<p>The compact-profile cube fits below used a shared Python reconstruction for each frame.
+The table counts compared quantities and records remaining structure and metadata differences.
+Five 3489 planes have missing Rust unit annotations in the saved product. A separate check
+using their source units matched all 3,404 finite pairs.
+<a href="shared-cube-fits.csv">Download shared-cube metrics</a>.</p>
+<div class="table"><table><thead><tr><th>Frame</th><th>Spaxels</th><th>Numeric planes</th><th>Matching label planes</th><th>Finite differences</th><th>Non-finite mismatches</th><th>Unit mismatches</th><th>Metadata differences</th><th>Encoding differences</th><th>Plane-location differences</th></tr></thead><tbody>
+<tr><td>3489</td><td>1100</td><td>18193</td><td>526</td><td>0</td><td>0</td><td>5</td><td>18</td><td>20</td><td>8</td></tr>
+<tr><td>6101</td><td>1107</td><td>11328</td><td>261</td><td>0</td><td>0</td><td>0</td><td>16</td><td>11</td><td>8</td></tr>
+</tbody></table></div>
+<div class="figures"><figure><a href="shared-cube-residuals-3489.png"><img src="shared-cube-residuals-3489.png" alt="Shared-input compact cube audit for 3489" loading="lazy"></a><figcaption><strong>Shared-input compact cube audit for 3489</strong>. The scientific alignment audit compares numeric planes, decoded labels and sampled model spectra.</figcaption></figure></div>
+<p>Paired cube-to-DAP outputs are missing for 6109 and 9379. Full-profile and independent
+cube-to-DAP equivalence are unmeasured by these comparisons.</p>
+<h2>Simulation</h2>
+<p>The corrected native CLI matched all five products from the saved seed-216 Python replay.
+The reference used the documented Python 2.1.6 diagnostic verbosity overlay.
+Both saved FITS products have 24,802 NaNs and zero finite samples in each of FLUX
+and ERROR. The product comparator establishes agreement for this fixture,
+including non-finite placement. It supplies no finite simulated-spectrum comparison.
+<a href="simulation-products.csv">Download product list</a> or
+<a href="simulation-fits-coverage.csv">download FITS sample coverage</a>.</p>
+<div class="table"><table><thead><tr><th>Engine</th><th>Extension</th><th>Samples</th><th>Finite</th><th>NaN</th><th>Infinite</th></tr></thead><tbody>
+<tr><td>Python</td><td>FLUX</td><td>24802</td><td>0</td><td>24802</td><td>0</td></tr>
+<tr><td>Python</td><td>ERROR</td><td>24802</td><td>0</td><td>24802</td><td>0</td></tr>
+<tr><td>Python</td><td>MASK</td><td>24802</td><td>24802</td><td>0</td><td>0</td></tr>
+<tr><td>Python</td><td>FWHM</td><td>24802</td><td>24802</td><td>0</td><td>0</td></tr>
+<tr><td>Python</td><td>SKY</td><td>24802</td><td>24802</td><td>0</td><td>0</td></tr>
+<tr><td>Python</td><td>SKY_ERROR</td><td>24802</td><td>24798</td><td>4</td><td>0</td></tr>
+<tr><td>Python</td><td>WAVE</td><td>12401</td><td>12401</td><td>0</td><td>0</td></tr>
+<tr><td>Rust</td><td>FLUX</td><td>24802</td><td>0</td><td>24802</td><td>0</td></tr>
+<tr><td>Rust</td><td>ERROR</td><td>24802</td><td>0</td><td>24802</td><td>0</td></tr>
+<tr><td>Rust</td><td>MASK</td><td>24802</td><td>24802</td><td>0</td><td>0</td></tr>
+<tr><td>Rust</td><td>FWHM</td><td>24802</td><td>24802</td><td>0</td><td>0</td></tr>
+<tr><td>Rust</td><td>SKY</td><td>24802</td><td>24802</td><td>0</td><td>0</td></tr>
+<tr><td>Rust</td><td>SKY_ERROR</td><td>24802</td><td>24798</td><td>4</td><td>0</td></tr>
+<tr><td>Rust</td><td>WAVE</td><td>12401</td><td>12401</td><td>0</td><td>0</td></tr>
+</tbody></table></div>
+<h2>Execution time and memory</h2>
+<p>These archived runs measured elapsed time and reported peak RSS. They include earlier
+Rust builds and host-specific configurations. No matched v3.0.2 timing,
+job-wide memory or production throughput measurements are available here.</p>
+<div class="table"><table><thead><tr><th>Command</th><th>Frame</th><th>Configuration</th><th>Python wall (s)</th><th>Rust wall (s)</th><th>Wall-time speedup</th><th>Python max RSS (GB)</th><th>Rust max RSS (GB)</th></tr></thead><tbody>
+<tr><td>lvm-dap-run</td><td>3489</td><td>archived Local Volume run</td><td>2615</td><td>288</td><td>9.08×</td><td>0.95</td><td>1.53</td></tr>
+<tr><td>lvm-dap-run</td><td>6109</td><td>archived loaded node</td><td>1693–1706</td><td>177–200</td><td>8.46–9.64×</td><td>0.95</td><td>1.41</td></tr>
+<tr><td>lvm-dap-conf</td><td>9379</td><td>archived LMC run</td><td>6427</td><td>1160</td><td>5.54×</td><td>1.01</td><td>1.49</td></tr>
+</tbody></table></div>
+<p><a href="performance.csv">Download archived timings</a>. Timing sources are the repository's
+recorded benchmark summary and the archived 3489 survey run in <code>SESSION_HANDOVER.md</code>.</p>
+</main>
+</html>

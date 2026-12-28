@@ -1,0 +1,123 @@
+[package]
+name = "lvmdap-rs"
+version = "3.0.2"
+edition = "2021"
+license = "MIT"
+default-run = "lvmdap-rs"
+
+[features]
+# Native ILP64 OpenBLAS with the scipy_ symbol prefix. No Python runtime.
+openblas64 = []
+# Owner decision (24 Dec 2026): figures of the main core scripts and the Python vs Rust comparison plots use kuva.
+# Optional, SVG backend only (no default features), so the scientific library build is unchanged.
+plots = ["dep:kuva"]
+# Owner request (25 Dec 2026): the live Gaia DR4 TAP query of gaia_live.tap (ureq with rustls). Part of the production build: cargo build --release --features "openblas64 tap qhull".
+tap = ["dep:ureq"]
+# Owner decision (25 Dec 2026): scipy.spatial.Delaunay through the vendored Qhull 8.0.2 (src/qhull.rs, build.rs).
+# Production build (owner decision, 25 Dec 2026): --features "openblas64 tap qhull".
+qhull = []
+# Owner decision (24 Dec 2026): WCS through the fits-well crate 0.5.0, all in Rust (no WCSLIB); coordinates within
+# 1e-8 arcsec of astropy. No default features (its "parallel" feature would add rayon threads).
+wcs = ["dep:fits-well", "dep:libc"]
+
+[build-dependencies]
+cc = "1"
+
+[dependencies]
+base64 = "0.22"
+fitsio = {version="0.21", features=["fitsio-src"]}
+nalgebra = {version="0.33", default-features=false, features=["std"]}
+serde_yaml = "0.9"
+serde = "1"
+kuva = {version="0.6.0", optional=true, default-features=false}
+ureq = {version="2", optional=true, default-features=false, features=["tls"]}
+fits-well = {version="=0.5.0", optional=true, default-features=false}
+libc = {version="0.2", optional=true}
+
+# Grid mode uses the exact stellar_grid port (NumPy/SciPy LAPACK through openblas64); tests/check_stellar.py builds it.
+[[bin]]
+name = "lvmdap-stellar"
+path = "src/bin/lvmdap-stellar.rs"
+required-features = ["openblas64"]
+
+# bin_frame is gated behind openblas64 (its axial-lattice fit uses LAPACK), so the CLI is too.
+# lvm-dap-3dcube-gen: WCS through fits-well (owner decision, 24 Dec 2026); uses the bin_frame header helpers.
+[[bin]]
+name = "lvm-dap-3dcube-gen"
+path = "src/bin/lvm-dap-3dcube-gen.rs"
+required-features = ["wcs", "openblas64"]
+
+[[bin]]
+name = "lvm-dap-bin-frame"
+path = "src/bin/lvm-dap-bin-frame.rs"
+required-features = ["openblas64"]
+
+[[bin]]
+name = "lvm-dap-outdate"
+path = "src/bin/lvm-dap-outdate.rs"
+required-features = ["openblas64"]
+
+[[bin]]
+name = "lvm-dap-gen-out-mod"
+path = "src/bin/lvm-dap-gen-out-mod.rs"
+required-features = ["openblas64"]
+
+# lvm-dap-run = local_runner.main; it launches lvm-dap-yaml-set-z, lvm-dap-pointing-type, lvm-dap-conf and
+# lvm-dap-clean-st-mw from its own directory.
+[[bin]]
+name = "lvm-dap-run"
+path = "src/bin/lvm-dap-run.rs"
+
+# lvm-dap-pointing-type = pointing_type.main with the live SIMBAD/NED clients (src/simbad_ned.rs, ureq).
+[[bin]]
+name = "lvm-dap-pointing-type"
+path = "src/bin/lvm-dap-pointing-type.rs"
+required-features = ["openblas64", "tap"]
+
+[[bin]]
+name = "lvm-dap-conf"
+path = "src/bin/lvm-dap-conf.rs"
+required-features = ["openblas64", "tap", "qhull"]
+
+[[bin]]
+name = "lvm-dap-gaia-stars"
+path = "src/bin/lvm-dap-gaia-stars.rs"
+required-features = ["openblas64", "tap"]
+
+[[bin]]
+name = "lvmdap-compare-plot"
+path = "src/bin/lvmdap-compare-plot.rs"
+required-features = ["plots"]
+
+[[bin]]
+name = "lvmdap-plot-spectra"
+path = "src/bin/lvmdap-plot-spectra.rs"
+required-features = ["plots"]
+
+[[bin]]
+name = "lvmdap-plot-ssp-maps"
+path = "src/bin/lvmdap-plot-ssp-maps.rs"
+required-features = ["plots"]
+
+[[bin]]
+name = "lvmdap-plot-cube-maps"
+path = "src/bin/lvmdap-plot-cube-maps.rs"
+required-features = ["plots"]
+
+[[bin]]
+name = "lvm-dap-preprocess-muse"
+path = "src/bin/lvm-dap-preprocess-muse.rs"
+
+[[bin]]
+name = "lvm-dap-cube2map"
+path = "src/bin/lvm-dap-cube2map.rs"
+
+[[bin]]
+name = "lvm-dap-clean-st-mw"
+path = "src/bin/lvm-dap-clean-st-mw.rs"
+required-features = ["openblas64", "tap", "qhull"]
+
+[[bin]]
+name = "lvm-dap-sim"
+path = "src/bin/lvm-dap-sim.rs"
+required-features = ["openblas64"]

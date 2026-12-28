@@ -1,0 +1,295 @@
+# Local Volume Mapper Data Analysis Pipeline in Rust
+
+The SDSS-V Local Volume Mapper Data Analysis Pipeline (LVM-DAP) measures
+stellar populations and ionized gas from optical spectra. It uses
+stellar templates to fit the continuum, separates gas emission, and
+reports emission-line fluxes, kinematics and uncertainties. For spatial
+analysis it reconstructs datacubes from LVM exposures and writes
+WCS-registered measurement maps.
+
+Use `lvm-dap-run` for the survey workflow on a binned LVM SFrame,
+`lvm-dap-conf` for a fit with an explicit YAML configuration, and
+`lvm-dap-3dcube-gen` for cube reconstruction. The DAP FITS product holds
+the measurements and run configuration. The MODEL FITS product holds
+the observed and fitted spectra for inspection. The pinned LVM-DAP
+Python 2.1.6 implementation defines the numerical reference for this
+native Rust port.
+
+Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/tree/8d5549427a5dfd86f21f1d017831c024d18ea1d9).
+
+## Current release
+
+Version 3.0.2 is the final Kuva-based release. It includes the native
+spectral simulator and the completed Kuva diagnostics. See the
+[manual source](docs/sphinx/index.rst) and the
+[release history](CHANGELOG.md).
+
+The [scientific comparison dashboard](docs/sphinx/_static/scientific-comparisons/index.html)
+collects saved spectral fits, RGB maps, aperture diagnostics, numerical
+comparisons and performance measurements. The
+[Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
+and the scope of the evidence.
+
+### Version 3.0.1
+
+- The Local Volume refit and Milky Way foreground remeasurement are validated on binned frame 3489. Binned
+  frames 6109 and 9379 were also replayed after the stellar-convolution fix. See [CHANGELOG.md](CHANGELOG.md).
+- DAP and MODEL products record the program version 3.0.1 (`DAP_VER`) and the release date 2026-12-26 (`DAP_DATE`).
+  The product format version stays 2.1.6 (`PRODVER`).
+- Every command answers `--version`.
+- The v3.0.1 tag is immutable. Later validated changes will use a new release tag.
+
+## Install from source
+
+Requirements, on Linux x86-64:
+
+- Rust stable (tested with 1.100.1) and Cargo, a C compiler, make, pkg-config and the zlib headers. CFITSIO is built
+  from source by the `fitsio-src` dependency, and the vendored Qhull 8.0.2 by `build.rs`.
+- The ILP64 OpenBLAS with the `scipy_` symbol prefix (`libscipy_openblas64_.so`), the same library as the NumPy 2.3.5
+  wheel. Linking the same library is what makes the linear algebra give the same bits as Python.
+
+```sh
+git clone -b port/lvmdap-rust https://github.com/<owner>/lvmdap_rust.git
+cd lvmdap_rust
+mkdir -p target/blaslink
+ln -s /path/to/site-packages/numpy.libs/libscipy_openblas64_-*.so target/blaslink/libscipy_openblas64_.so
+LIBRARY_PATH=$PWD/target/blaslink cargo build --release --locked --features "openblas64 qhull tap wcs"
+export LD_LIBRARY_PATH=/path/to/site-packages/numpy.libs:$PWD/vendor/qhull-8.0.2/lib
+target/release/lvm-dap-conf --version
+```
+
+Cargo features:
+
+| Feature | Purpose |
+| --- | --- |
+| `openblas64` | Linear algebra through the NumPy OpenBLAS (needed by the fitting commands) |
+| `qhull` | `scipy.spatial.Delaunay`, `find_simplex` and linear `griddata` through the vendored Qhull 8.0.2 |
+| `tap` | Live Gaia DR4 TAP queries (ureq with rustls) on a Gaia cache miss |
+| `wcs` | World coordinates through the `fits-well` crate 0.5.0 (cube reconstruction and cube products) |
+| `plots` | Figures with the `kuva` crate (SVG); build into a separate target directory |
+
+The executables go into `target/release/`. They do not install or replace the Python commands. Keep them out of a
+production `PATH`.
+
+## Directory structure
+
+| Path | Contents |
+| --- | --- |
+| `src/` | Rust library: one module per Python module or routine group |
+| `src/bin/` | Command entry points, one per Python console command |
+| `port/` | Inventory (`commands.tsv`, `modules.tsv`, `functions.tsv`), [`discrepancies.md`](port/discrepancies.md) and validation notes |
+| `tests/` | `verify.sh` checks, reference excerpts, and `tests/extra/` Python-against-Rust comparison scripts |
+| `python_tools/` | The four interactive tools that stay in Python (see below) |
+| `vendor/qhull-8.0.2/` | Qhull 8.0.2, the version bundled with the pinned SciPy |
+| `docs/` | Owner decisions (`OPEN_DECISIONS.md`), progress notes and handoff documents |
+
+## Required files
+
+The commands use the same data files as Python:
+
+- The `_legacy/` directory of LVM-DAP 2.1.6 (YAML configurations, emission-line catalogues, masks,
+  `gaia_rv_map.fits`, `gas_regions.yaml`, `lvm_LV_galaxies.csv`). `lvm-dap-run` reads it from the directory named
+  by `LVMDAP_SOURCE_ROOT` (the 2.1.6 checkout), and otherwise from this repository's root.
+- The DESI RSP templates `desi-d48ts-obs-cl-342.fits` and `desi-d48ts-obs-cl-36.fits` (about 255 MB together).
+  [DESI RSP library on Zenodo](https://doi.org/10.5281/zenodo.24582771)
+- LVM SFrames from the DRP archive, for example [DR20](https://dr20.sdss.org/sas/dr20/spectro/lvm/redux/1.2.0/).
+- A Gaia cache directory (written on the first query; `gaia_offline: true` uses only the cache).
+
+## Commands
+
+Run `COMMAND --help` for the installed version’s options. The [ancillary workflows](docs/ANCILLARY_WORKFLOWS.md) cover MUSE, MaNGA and historical entry points.
+
+| Command | Purpose |
+| --- | --- |
+| `lvm-dap-conf` | Main analysis of an SFrame, RSS (`--in_rss`) or cube (`--in_cube`) with a YAML configuration |
+| `lvm-dap-run` | Automatic survey runner: copies the 2.1.6 survey YAML, sets the Gaia redshift prior, classifies the pointing and runs `lvm-dap-conf` |
+| `lvm-dap-bin-frame` | Bin an SFrame into hexagonal (or square) apertures |
+| `lvm-dap-3dcube-gen` | Reconstruct a cube from one or more SFrames |
+| `lvm-dap-gaia-stars` | Prefetch the Gaia DR4 cache for exposures |
+| `lvm-dap-gen-out-mod` | Write `LABEL.output.fits.gz` from a DAP table |
+| `lvm-dap-info-yaml` | Write the configuration recorded in a DAP file's `INFO` |
+| `lvm-dap-pointing-type` | Classify a pointing (Magellanic Clouds, Local Volume galaxy, other) |
+| `lvm-dap-sim` | Simulate LVM spectra from fitted stellar and emission-line products (`openblas64`) |
+| `lvm-dap-yaml-edit` | Edit YAML keys from the command line |
+| `lvm-dap-yaml-set-z` | Set the redshift prior from the Gaia velocity map |
+| `lvmdap-stellar`, `lvmdap-trace` | Development drivers for the stellar kinematics routines and the input readers |
+| `lvmdap-plot-*`, `lvmdap-compare-plot` | Figures with kuva (`plots` feature) |
+
+### Examples
+
+The commands below were run with this release. `FRAME` is a binned SFrame (here `lvmSFrame-bin-00003489.fits`) and
+`LEGACY` the 2.1.6 `_legacy/` directory.
+
+Edit a configuration and preview the Gaia redshift prior:
+
+```sh
+lvm-dap-yaml-edit --create-missing $LEGACY/lvm-dap_SN5_general_2.1.6.yaml fit.yaml --gzip=true
+lvm-dap-yaml-set-z --dry-run $FRAME $LEGACY/gaia_rv_map.fits fit.yaml fit-prior.yaml
+```
+
+Run the survey analysis of a binned frame (the 2.1.6 survey configuration):
+
+```sh
+export LVMDAP_SOURCE_ROOT=/path/to/lvmdap-2.1.6
+lvm-dap-run $FRAME dap-00003489 \
+    --rsp-file desi_rsp/desi-d48ts-obs-cl-342.fits \
+    --rsp-nl-file desi_rsp/desi-d48ts-obs-cl-36.fits \
+    --gaia-cache-dir gaia_cache --output-path results/00003489 \
+    --fiber-workers 2 --output-profile compact
+```
+
+Run `lvm-dap-conf` directly with a prepared YAML, and extract the configuration of a product:
+
+```sh
+lvm-dap-conf $FRAME dap-00003489 fit-prior.yaml
+lvm-dap-info-yaml results/00003489/dap-00003489.dap.fits.gz info.yaml
+```
+
+### Configuration
+
+The YAML keys and their meaning are those of LVM-DAP 2.1.6; see the
+[2.1.6 README](https://github.com/sdss/lvmdap/tree/8d5549427a5dfd86f21f1d017831c024d18ea1d9#common-yaml-settings).
+For comparisons, set `random_seed`: without it the seed is the current time, as in Python. Environment variables:
+
+| Variable | Effect |
+| --- | --- |
+| `LVMDAP_SOURCE_ROOT` | Directory holding `_legacy/` for `lvm-dap-run` |
+| `LVMDAP_NUM_THREADS` | One thread limit for the numerical libraries, checked as in 2.1.6 (a positive integer) |
+| `OPENBLAS_NUM_THREADS` | OpenBLAS threads; use 1 to match Python runs exactly and to respect CPU limits |
+
+## Output files
+
+The port targets the Python 2.1.6 product conventions below. See the validation status for open FITS layout and unit-metadata differences.
+
+- `LABEL.dap.fits(.gz)`: PT, stellar results, emission-line tables by method, diagnostics, masks and `INFO`.
+- `LABEL.model.fits(.gz)`: observed spectra and model components.
+- `m_LABEL.*` (integrated) and `avg_LABEL.*` (averaged fibres), `LABEL.cube.dap.fits` for cubes.
+- For Local Volume pointings `lvm-dap-run` keeps the first pass as `preliminar_*`.
+
+The values that differ from Python by design are the program version and date cards (below), timestamps, run times
+and the paths of the run.
+
+## Deployment and validation status
+
+The verified five-command v3.0.1 bundle is installed on node E, node A,
+node B, node C, node D and node F. Older hosts use the private release
+runtime described in [deployment](deploy/README.md). Separate Rust binned
+and unbinned planners on the Slurm controller each passed 24 dry renders across the four
+reference inputs and six nodes. The planners have not submitted production
+jobs. The [production runbook](docs/PRODUCTION_RUNBOOK.md) documents the
+pilot gates, shared storage and node admission limits.
+
+| Area | Evidence and remaining work |
+| --- | --- |
+| Local Volume refit | Released in v3.0.1 with validated binned comparisons on 3489, 6109 and 9379. |
+| Cube reconstruction | The owner accepted scientific equivalence for independently reconstructed binned cubes 3489, 6101, 6109 and 9379. Across FLUX, IVAR, SKY, LSF and MASK, 99.9985665% of values were bit-identical. This acceptance is specific to reconstruction. |
+| Common-cube analysis | On the same Python-generated 3489 cube, 18,193 aligned numeric planes matched exactly and 526 decoded label planes matched. Five planes were excluded from numeric comparison because Rust lacked the Python unit metadata. The 6101 compact audit found zero value differences in 11,328 aligned numerical planes and five sampled MODEL profiles. All 261 decoded label planes matched. Full-profile, other common-cube and independent cube-to-DAP comparisons remain open. |
+| Simulation | The native CLI matched all five products from the saved seed-216 reference replay. Both FITS outputs had no finite FLUX or ERROR samples in this fixture. The paired comparison used the documented diagnostic overlay for Python 2.1.6. |
+| Unbinned inputs and production | The input manifests and pilot planners are prepared. Paired unbinned scientific runs, production resource measurements and a controlled pilot remain pending. |
+
+See the [scientific release plan](docs/SCIENTIFIC_VALIDATION_PLAN.md) and
+[manuscript appendix](docs/MANUSCRIPT_APPENDIX_RUST.md) for evidence and
+acceptance criteria.
+
+## Plotting
+
+Kuva is the current plotting backend through the optional `plots` feature.
+The owner deferred the Rizzma migration to v3.1.0. The isolated
+[comparison prototype](analysis/plot-backends/README.md) rendered the same
+saved 3489 data with Matplotlib, Kuva and Rizzma on node C. Its nine SVGs
+cover spectral fits, H-alpha maps and stellar population diagnostics. The
+updated Rizzma figures include a shared spectral power of ten, Å labels
+and scaled colour bars.
+
+| Backend | Median for three SVGs | Peak RSS |
+| --- | ---: | ---: |
+| Matplotlib | 0.70 s | 82.26 MiB |
+| Kuva | Below 0.01 s timer resolution | 5.87 MiB |
+| Rizzma | 0.01 s | 5.05 MiB |
+
+These runs establish headless rendering on node C. The timer cannot rank
+the two Rust renderers. Fleet smoke tests remain pending.
+
+## Scope and known limitations
+
+Version 3.0.2 implements the required functional inventory,
+including the simulator and Kuva figures. The validation table above
+records the remaining scientific and production gates. The Python
+`io.probe_method_time_consumption` helper uses `cProfile`. The temporary
+simulator reference overlay is documented with the pinned reference
+issues. [Python 2.1.6 known issues](docs/PYTHON_2_1_6_KNOWN_ISSUES.md)
+
+## How the port is compared with Python
+
+- Each routine is run in Python (the pinned 2.1.6 code, Python 3.12.16, NumPy 2.3.5, SciPy 1.17.0, astropy 7.2) and
+  in Rust with identical inputs, and every output is compared: arrays bit for bit (NaN positions and signed zeros
+  included), tables cell by cell, FITS headers card by card (keyword, value, comment, order and printed form),
+  messages and exit codes. The scripts are in `tests/extra/`; `tests/extra/cmp_dap_products.py` compares complete
+  DAP and MODEL products.
+- Real observational data: the binned SFrames 3489 (IC 1613), 6101 (NGC 1365), 6109 and 9379 (LMC, many fibres
+  with bright stars). Inputs without real data use synthetic files in the same format, marked as such.
+- Tolerances exist only where the owner set them, for example 1e-8 arcsec for world coordinates through `fits-well`.
+- `verify.sh` runs the regression checks; every commit must pass it.
+
+## Documented differences from 2.1.6
+
+All differences are listed with their evidence in [port/discrepancies.md](port/discrepancies.md). The deliberate ones:
+
+- **Program version and date.** `DAP_VER`/`dap_ver` are `3.0.1` and `DAP_DATE`/`dap_date` `2026-12-26` (Python:
+  `2.1.6`, `2026-12-16`). The Gaia cache `CODEVER` and the `code_version` text carry 3.0.1. `PRODVER` stays 2.1.6.
+  The comparison scripts report these values as expected differences.
+- **D8, `get_ratio`.** Where the stellar model is <= 0, the continuum ratio is exactly 1 (Python divides by zero
+  there). Compared against a copy of the reference with only this change.
+- **World coordinates** through `fits-well` 0.5.0 instead of astropy/WCSLIB: coordinates within 1e-8 arcsec (largest
+  difference found 4.7e-9 arcsec); FITS WCS keywords identical to astropy's.
+- **`--version`** is accepted by every command (in Python only by `lvm-dap`).
+- **Figures** are drawn with kuva instead of matplotlib: same data, axis limits, labels and units, no pixel
+  comparison.
+
+## Speed and memory
+
+Measured with the same inputs, one OpenBLAS thread and two fibre workers:
+
+| Run | Python 2.1.6 | Rust 3.0.0 |
+| --- | --- | --- |
+| `lvm-dap-run`, binned 6109 (node 2, loaded) | 28:13-28:26 wall, 0.95 GB max RSS | 2:57-3:20 wall, 1.41 GB max RSS |
+| `lvm-dap-conf`, binned 9379 (LMC) | 1:47:07 wall, 1.01 GB | 19:20 wall, 1.49 GB |
+
+The port is not yet optimised: compiler options and profiling are planned after the port is complete.
+
+## Tools that stay in Python
+
+By owner decision (24 Dec 2026) the four interactive tkinter tools of 2.1.6 are not ported. They are in
+`python_tools/` as verbatim copies of the pinned scripts (hashes in `python_tools/PINNED_SHA256.txt`).
+
+| Tool | Purpose |
+| --- | --- |
+| `LVMview_SFrame.py` | Browse an LVM SFrame: fibre map, spectra, slices |
+| `LVMview_DAP_cube.py` | Browse a DAP parameter or model cube |
+| `LVMview_DAP_model.py` | Browse a DAP product with its model spectra |
+| `LVMcompare_two_DAP_files.py` | Compare two DAP products column by column |
+
+They need Python 3.11 or newer with tkinter and `pip install -r python_tools/requirements.txt`:
+
+```sh
+python3 python_tools/launch.py LVMview_DAP_model.py dap-00003489.dap.fits.gz
+python3 python_tools/check_tools.py
+```
+
+The DAP viewers import `lvmdap.production_products`. Without an LVM-DAP 2.1.6 installation, `launch.py` uses the
+minimal copy in `python_tools/_lvmdap_min/` (the pinned `__init__.py` and `production_products.py`).
+
+## References and credits
+
+LVM-DAP was written by S. F. Sánchez and the LVM team; this port reproduces their algorithms. Cite the pipeline paper
+when using LVM-DAP results:
+
+- Sánchez et al. (2025), *The SDSS-V Local Volume Mapper: Data Analysis Pipeline*, AJ **169**, 52.
+  [Journal article](https://doi.org/10.3847/1538-3881/ad93bb)
+- Drory et al. (2024), *The SDSS-V Local Volume Mapper (LVM): Scientific Motivation and Project Overview*, AJ
+  **168**, 198. [Journal article](https://doi.org/10.3847/1538-3881/ad6de9)
+- Sánchez et al. (2026), *SDSS-V Local Volume Mapper (LVM): Helix Nebula public data, Data Analysis Pipeline data
+  products*, RMxAA **62**, 87. [arXiv](https://arxiv.org/abs/2602.10072)
+
+The original MIT notice is in `LICENSE`. Code adapted from NumPy 2.3.5 carries the notices in `notices/`; Qhull 8.0.2
+keeps its own licence in `vendor/qhull-8.0.2/COPYING.txt`. Keep these notices when distributing builds.

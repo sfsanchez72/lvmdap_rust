@@ -1,0 +1,25 @@
+command	python_entry	status	rust_source
+lvm-dap-gaia-stars	lvmdap._cmdline.gaia_stars:main	pending	
+lvm-dap-outdate	lvmdap._cmdline.dap_v120:_main	pending	
+lvm-dap-cube2map	lvmdap._cmdline.cube2map:_main	Deprecated (owner decision)	src/bin/lvm-dap-cube2map.rs
+lvm-dap-preprocess-muse	lvmdap._cmdline.preprocess_muse:_main	pending	
+lvm-dap-preprocess-manga	lvmdap._cmdline.preprocess_manga:_main	deprecated	Owner decision 2026-12-27
+lvm-dap-gas-cube-extractor	lvmdap._cmdline.gas_cube_extractor:_main	Deprecated (owner decision)	src/gas_cube_main.rs
+lvm-dap-mwm-dap	lvmdap._cmdline.mwm_dap:_main	deprecated	Owner decision 2026-12-27
+lvm-dap-conf-v120	lvmdap._cmdline.dap_v120:_dap_yaml	deprecated	Owner decision 2026-12-27. Retain source and evidence.
+lvm-dap-conf	lvmdap._cmdline.dap:_dap_yaml	pending	
+lvm-dap-sim	lvmdap._cmdline.sim_spec_rsp:_main	Verified on seed-216 fixture	src/bin/lvm-dap-sim.rs
+lvm-dap-gen-out-mod	lvmdap._cmdline.gen_output_model:_main	pending	
+lvm-dap-yaml-edit	lvmdap._cmdline.additional_tools:_yaml_edit	Rust candidate	src/bin/lvm-dap-yaml-edit.rs
+lvm-dap-info-yaml	lvmdap._cmdline.info_yaml:main	Rust candidate	src/bin/lvm-dap-info-yaml.rs
+lvm-dap-clean-st-mw	lvmdap._cmdline.dap_clean_st_mw:main	Verified on binned 3489	src/bin/lvm-dap-clean-st-mw.rs
+lvm-dap-yaml-set-z	lvmdap._cmdline.set_dap_redshift:_main	pending	
+lvm-dap-run	lvmdap._cmdline.local_runner:main	pending	
+lvm-dap-pointing-type	lvmdap._cmdline.pointing_type:main	pending	
+lvm-dap-bin-frame	lvmdap._cmdline.bin_frame:main	pending	
+lvm-dap-3dcube-gen	lvmdap._cmdline.cube_gen:main	pending	
+LVMcompare_two_DAP_files.py	cmdline_tools/LVMcompare_two_DAP_files.py	pending	
+LVMview_DAP_cube.py	cmdline_tools/LVMview_DAP_cube.py	pending	
+LVMview_DAP_model.py	cmdline_tools/LVMview_DAP_model.py	pending	
+LVMview_SFrame.py	cmdline_tools/LVMview_SFrame.py	pending	
+make_binned_sframe.py	cmdline_tools/make_binned_sframe.py	pending	
