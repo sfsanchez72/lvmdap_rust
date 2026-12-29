@@ -734,7 +734,13 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
         let model_rsp = crate::pyfit3d_stats::shift_convolve(wl, &models.wavelength, &model_rsp, redshift, sigma, Some(sigma_inst)).map_err(se)?;
         let dusty = crate::pyfit3d_stats::spec_apply_dust(wl, &model_rsp, a_v, Some(3.1), Some("CCM")).map_err(se)?;
         let spectra = sps.spectra.as_mut().ok_or_else(|| py("AttributeError: 'StellarSynthesis' object has no attribute 'spectra'"))?;
-        spectra.model_ssp_min_uncorr = dusty.iter().map(|&v| v * flux_st).collect();
+        // 3.1.2: renormalize the attenuated model in the med_flux pixels (src/stellar_level.rs); the 2.1.6
+        // product `dusty * flux_st` is too low by the dust factor. `adopted_model_renorm: false` restores it.
+        let scale = if crate::stellar_level::enabled() {
+            let dwin: Vec<bool> = (0..n).map(|i| norm[i] && dusty[i].is_finite()).collect();
+            flux_st / crate::stellar_level::renorm_factor(&dusty, &dwin).unwrap_or(1.0)
+        } else { flux_st };
+        spectra.model_ssp_min_uncorr = dusty.iter().map(|&v| v * scale).collect();
         tab_set_f64(tr, "med_flux", ifu, flux_st)?;
         tab_set_f64(tr, "e_med_flux", ifu, if sel.is_empty() { f64::NAN } else { np_std_1d(&sel) })?;
         let (wr0, wr1) = match args.fit.w_range { (Some(a), Some(b)) => (a, b), _ => return Err(py("TypeError: '>=' not supported between instances of 'float' and 'NoneType'")) };

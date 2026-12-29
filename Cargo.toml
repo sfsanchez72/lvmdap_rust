@@ -1,6 +1,6 @@
 [package]
 name = "lvmdap-rs"
-version = "3.1.1"
+version = "3.1.2"
 edition = "2021"
 license = "MIT"
 default-run = "lvmdap-rs"

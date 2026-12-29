@@ -2,9 +2,26 @@ Validation and deployment
 =========================
 
 Release binaries are installed separately from the Python
-environment. The validated v3.0.1 cluster bundle includes ``lvm-dap-run``,
-``lvm-dap-conf``, ``lvm-dap-clean-st-mw``, ``lvm-dap-yaml-set-z`` and
-``lvm-dap-pointing-type``. See ``deploy/README.md`` in the repository for
+environment. The current release is 3.1.2, installed on all cluster hosts
+under ``~/.local/opt/lvmdap-rust/3.1.2`` with 3.1.1 and 3.1.0 kept for rollback. The
+bundle includes ``lvm-dap-run``, ``lvm-dap-conf``, ``lvm-dap-clean-st-mw``,
+``lvm-dap-yaml-set-z``, ``lvm-dap-pointing-type``, ``lvm-dap-sim``,
+``lvm-dap-3dcube-gen`` and ``lvm-dap-bin-frame``.
+
+Release 3.1.2 corrects the level of the adopted stellar model, a deliberate
+deviation from Python 2.1.6. When a fibre adopts an earlier stellar fit, the
+attenuated model is renormalized to the observed median flux, so the stellar
+absorption is no longer diluted by the dust factor and the Balmer emission is
+no longer biased low. Set ``adopted_model_renorm: false`` in the config YAML,
+or ``LVMDAP_ADOPTED_MODEL_RENORM=0``, to reproduce Python 2.1.6 in parity
+replays.
+
+Release 3.1.1 follows Python 2.1.6 on frames in which no fibre passes the
+strong-stellar cut: every fibre adopts the integrated stellar fit
+(``dap.py`` lines 1392-1408). Release 3.1.0 stopped after the first pass on
+such frames. The inject-and-recover simulation of binned frame 3489 at
+twice the frame noise verified the correction. Products of other frames
+are those of 3.1.0. See ``deploy/README.md`` in the repository for
 packaging, scheduler planning and unbinned validation.
 
 The owner accepted the four binned cube reconstructions as scientifically

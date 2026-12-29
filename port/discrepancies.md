@@ -3246,3 +3246,35 @@ the same result on node A and node C.
   bright-fibre tables stay absent, as in Python. No tolerance changed. Verified (29 Dec): the K = 2 refit with the
   fixed build logs "No spectra with strong stellar component: END ALL" in the first pass, then completes the Local
   Volume refit (1 strong-stellar fibre) and writes the final products. Closed; ships in 3.1.1.
+
+## 2026-12-29 · Adopted stellar model level (deliberate deviation from Python 2.1.6, 3.1.2)
+
+- Found by: the DESI-RSP simulations of the Python 2.1.x paper (owner bug report "the adopted stellar model is too
+  low by the dust attenuation", 29 Dec 2026). Same bug in Python 2.1.2–2.1.6 (`dap_core.py:8009` in 2.1.6) and in
+  Rust ≤ 3.1.1, which replicated it exactly.
+- Cause: in the adopted branch of the fibre fit the model is rebuilt from the coefficients normalized to sum 1,
+  attenuated by A_V and multiplied by the observed (already attenuated) median flux `med_flux`. It is never
+  renormalized after the dust, so its level is low by about 10^(-0.4 A_V q(λ_norm)). The smooth additive correction
+  restores the total continuum, so the stellar absorption is diluted by that factor: Balmer absorption is
+  under-subtracted and the Balmer emission fluxes (Hδ, Hγ, Hβ; weakly Hα) are biased low. The report measured
+  −35 %, −20 % and −6 % in the BEST Hδ, Hγ and Hβ fluxes for 125 stars at S/N 20.
+- Rust change (owner request): `src/rss_adopt_fit.rs` (adopted branch) multiplies the attenuated model by
+  `med_flux / median(model)` over the same pixels that define `med_flux`, instead of by `med_flux`.
+  `src/gen_output_model.rs` applies the same normalization, over WAVENORM·(1+z) ± 45 Å, to the stellar plane it
+  rebuilds from `med_flux_st`. When that median is not finite or not positive, the 2.1.6 level is kept.
+  `med_flux`, A_V, the kinematics and the coefficients are not changed. The first-pass fits (non-adopted
+  branch and the integrated spectrum) fit attenuated templates and are unchanged.
+- Switch: on by default. `adopted_model_renorm: false` in the config YAML, or `LVMDAP_ADOPTED_MODEL_RENORM=0` in
+  the environment, gives the 2.1.6 behaviour bit for bit. Parity replays against the pinned Python 2.1.6 references
+  must use that setting until the Python reference is corrected and regenerated. No tolerance changed and no
+  reference was modified.
+- Expected differences with the default: `model_ssp_min_uncorr`, the residual and gas planes, and every emission
+  line measured on the stellar-subtracted spectrum in fibres fitted through the adopted branch with A_V > 0.
+  Fibres with A_V = 0 change only by the template normalization (small). Unit tests: `stellar_level::tests`.
+- Verified (29 Dec 2026). The bug is real in the Rust products: rebuilding the adopted model of the 3.1.0 product of
+  binned frame 5584 (Rust bins, 83 fibres, A_V 0–0.72) with the 2.1.6 formula gives a level / observed continuum at
+  5450–5550 Å equal to 10^(-0.4 A_V) (median ratio 0.998, correlation 1.000); the templates are normalized to 1 at
+  WAVENORM (0.993–1.017). A/B test with installed 3.1.2 on the same frame and seed (2612291405), default against
+  `LVMDAP_ADOPTED_MODEL_RENORM=0`: A_V, stellar dispersion and med_flux identical; BEST C01 fluxes new/old in fibres
+  with A_V > 0.3 (42): Hδ 1.071, Hγ 1.040, Hβ 1.016, Hα 1.002; fibres with A_V < 0.05 and [O III] 5007,
+  [N II] 6583, [S II] 6716: 1.000.

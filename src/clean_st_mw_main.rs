@@ -168,6 +168,7 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     let text = std::fs::read_to_string(&config_yaml).map_err(|e| format!("FileNotFoundError: {e}"))?;
     let mut yaml_config = match crate::pyyaml_load::safe_load_str(&text)? { PyVal::Dict(d) => d, _ => return Err("Unsupported: config YAML is not a mapping".into()) };
     crate::plot_backend::select_from(dict_get(&yaml_config, "plot_backend"))?;
+    crate::stellar_level::select_from(dict_get(&yaml_config, "adopted_model_renorm"))?;
 
     // with fits.open(args.dap_file) as hdus
     let raw = read_hdus_raw(&dap_file).map_err(fe)?;

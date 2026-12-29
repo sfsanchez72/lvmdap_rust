@@ -409,6 +409,7 @@ fn run(prog: &str, cmd_args: &[String], now: f64, columns: usize, hooked: &mut b
         }
     };
     let (crv, cdl) = (hnum("CRVAL1")?, hnum("CDELT1")?);
+    let wavenorm: Option<f64> = hnum("WAVENORM").ok();
     let naxis1 = match sp.header.get("NAXIS1") { Some(crate::pyfits::Value::Int(i)) => *i as usize, _ => return Err(unsup("NAXIS1")) };
     let rsp_wave: Vec<f64> = (0..naxis1).map(|i| crv + cdl * i as f64).collect();
     let (rshape, rsp) = image_f64(sp, "SPECTRA")?;
@@ -433,7 +434,20 @@ fn run(prog: &str, cmd_args: &[String], now: f64, columns: usize, hooked: &mut b
         let conv = crate::pyfit3d_stats::shift_convolve(&wave, &rsp_wave, &model_rsp, a_redshift[i], a_sigma[i], Some(sigma_inst))
             .map_err(Fail::Exc)?;
         let scaled: Vec<f64> = conv.iter().map(|&x| x * a_flux_st[i] / F_SCALE).collect();
-        let dusty = crate::pyfit3d_stats::spec_apply_dust_ccm_f32(&wave32, &scaled, a_av[i], 3.1).map_err(Fail::Exc)?;
+        let mut dusty = crate::pyfit3d_stats::spec_apply_dust_ccm_f32(&wave32, &scaled, a_av[i], 3.1).map_err(Fail::Exc)?;
+        // 3.1.2: med_flux_st is the observed (attenuated) level; bring the attenuated model back to it in the
+        // normalization window WAVENORM*(1+z) +- 45 A (src/stellar_level.rs). LVMDAP_ADOPTED_MODEL_RENORM=0 = 2.1.6.
+        if crate::stellar_level::enabled() {
+            if let Some(wn) = wavenorm {
+                let c = wn * (1.0 + a_redshift[i]);
+                let win: Vec<bool> = wave.iter().map(|&w| w >= c - 45.0 && w <= c + 45.0).collect();
+                let target = a_flux_st[i] / F_SCALE;
+                if let (Some(m), true) = (crate::stellar_level::renorm_factor(&dusty, &win), target.is_finite() && target > 0.0) {
+                    let k = target / m;
+                    for v in dusty.iter_mut() { *v *= k; }
+                }
+            }
+        }
         for (j, &v) in dusty.iter().enumerate() { ms[plane + i * nx + j] = v as f32; }
         println!("### **** {i}/{ny} *****");
     }

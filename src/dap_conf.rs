@@ -211,6 +211,7 @@ pub fn stage_a(cmd_args: &[String], env: &Env, run_seed: &mut crate::rng::RunSee
         crate::dap_args::DapArgsOutcome::Exception(e) => return Err(e),
     };
     crate::plot_backend::select_from(ns.get("plot_backend"))?;
+    crate::stellar_level::select_from(ns.get("adopted_model_renorm"))?;
     let mut replay_config: Vec<(String, PyVal)> =
         ns.0.iter().filter(|(k, _)| !["lvm_file", "label", "config_yaml"].contains(&k.as_str())).cloned().collect();
     // initialize_dap_parameters prints '# Input parameters initialized ...' only at the end of the function body

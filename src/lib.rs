@@ -140,6 +140,7 @@ pub mod mw_line_groups;
 pub mod clean_frame_write;
 pub mod mw_archive;
 pub mod plot_backend;
+pub mod stellar_level;
 pub mod plot_pdf;
 pub mod plot_rss_colored;
 pub mod cube_resample;

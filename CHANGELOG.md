@@ -4,6 +4,19 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on th
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.1.2 (2026-12-29)
+
+Correction release with a deliberate deviation from Python 2.1.6 (owner request).
+
+- The adopted stellar model is no longer too low by the dust attenuation. When a fibre adopts an earlier stellar
+  fit, the attenuated model is renormalized to the observed median flux over the pixels that define it
+  (`src/rss_adopt_fit.rs`). Python 2.1.6 and Rust ≤ 3.1.1 multiplied the attenuated model by the already attenuated
+  median flux, which diluted every stellar absorption feature by about 10^(-0.4 A_V) and biased the Balmer emission
+  low. `lvm-dap-gen-out-mod` applies the same normalization to the stellar plane it rebuilds.
+- `adopted_model_renorm: false` (config YAML) or `LVMDAP_ADOPTED_MODEL_RENORM=0` (environment) restores the 2.1.6
+  behaviour, for parity replays against the Python references. See
+  [port/discrepancies.md](port/discrepancies.md) ("Adopted stellar model level").
+
 ## 3.1.1 (2026-12-29)
 
 Correction release. Products of frames with at least one strong-stellar fibre are unchanged.

@@ -19,11 +19,12 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 
 ## Current release
 
-Version 3.1.1 is the current release and the recommended Rust version.
-It corrects frames in which no fibre passes the strong-stellar cut: as in
-Python 2.1.6, every fibre now adopts the integrated stellar fit (release
-3.1.0 stopped after the first pass). Otherwise its products are those of
-3.1.0. Since 3.1.0 the release draws the figures with Rizzma or Kuva. The config YAML key
+Version 3.1.2 is the current release and the recommended Rust version.
+It corrects the level of the adopted stellar model, which Python 2.1.6 and
+Rust 3.1.1 left too low by the dust attenuation (a deliberate deviation from
+Python 2.1.6; `adopted_model_renorm: false` restores the 2.1.6 behaviour for
+parity replays). Release 3.1.1 made frames in which no fibre passes the
+strong-stellar cut adopt the integrated stellar fit, as in Python 2.1.6. Since 3.1.0 the release draws the figures with Rizzma or Kuva. The config YAML key
 `plot_backend` chooses the renderer (`rizzma` by default, or `kuva`), and
 the release bundle carries the production configuration
 `share/lvm-dap_SN5_general_3.1.0.yaml`. On binned frames the fibre maps
@@ -37,6 +38,14 @@ collects saved spectral fits, RGB maps, aperture diagnostics, numerical
 comparisons and performance measurements. The
 [Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
 and the scope of the evidence.
+
+### Version 3.1.2
+
+- When a fibre adopts an earlier stellar fit, the attenuated model is renormalized to the observed median flux over
+  the pixels that define it. Before, the stellar absorption was diluted by about 10^(-0.4 A_V) and the Balmer
+  emission fluxes were biased low (by up to a third for Hδ in the DESI-RSP simulations). `lvm-dap-gen-out-mod`
+  applies the same correction. See [CHANGELOG.md](CHANGELOG.md) and [port/discrepancies.md](port/discrepancies.md).
+- `adopted_model_renorm: false` (YAML) or `LVMDAP_ADOPTED_MODEL_RENORM=0` (environment) gives the 2.1.6 behaviour.
 
 ### Version 3.1.1
 
@@ -191,7 +200,7 @@ and the paths of the run.
 
 ## Deployment and validation status
 
-The verified 3.1.1 bundle is installed on node E, node A, node B,
+The verified 3.1.2 bundle is installed on node E, node A, node B,
 node C, node D, node F and the report host, alongside the earlier releases for
 rollback (3.1.0 included). Older hosts use the private release runtime described in
 [deployment](deploy/README.md). The the Slurm controller planners generate
