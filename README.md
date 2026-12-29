@@ -19,8 +19,12 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 
 ## Current release
 
-Version 3.0.2 is the final Kuva-based release. It includes the native
-spectral simulator and the completed Kuva diagnostics. See the
+Version 3.1.0 draws the figures with Rizzma or Kuva. The config YAML key
+`plot_backend` chooses the renderer (`rizzma` by default, or `kuva`), and
+the release bundle carries the production configuration
+`share/lvm-dap_SN5_general_3.1.0.yaml`. On binned frames the fibre maps
+size each marker to its aperture. The measurements do not depend on the
+renderer. Version 3.0.2 remains the final Kuva-only release. See the
 [manual source](docs/sphinx/index.rst) and the
 [release history](CHANGELOG.md).
 
@@ -30,14 +34,15 @@ comparisons and performance measurements. The
 [Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
 and the scope of the evidence.
 
-### Version 3.0.1
+### Version 3.1.0
 
-- The Local Volume refit and Milky Way foreground remeasurement are validated on binned frame 3489. Binned
-  frames 6109 and 9379 were also replayed after the stellar-convolution fix. See [CHANGELOG.md](CHANGELOG.md).
-- DAP and MODEL products record the program version 3.0.1 (`DAP_VER`) and the release date 2026-12-26 (`DAP_DATE`).
-  The product format version stays 2.1.6 (`PRODVER`).
-- Every command answers `--version`.
-- The v3.0.1 tag is immutable. Later validated changes will use a new release tag.
+- Both renderers are built into the release (`--features "openblas64 qhull tap wcs plots rizzma"`). Without the
+  `rizzma` feature the figures are drawn with Kuva.
+- With the same input and random seed, the binned frame 3489 products of 3.1.0 match those of 3.0.3 in all 46,685
+  compared columns and images, with either renderer. With `plot_backend: kuva` the figures are byte-identical to 3.0.3.
+- The `stellar_resume` annotation now prints A_V, ⟨log t⟩ and ⟨log Z⟩ as symbols.
+- DAP and MODEL products record the program version (`DAP_VER`) and release date (`DAP_DATE`); the product format
+  version stays 2.1.6 (`PRODVER`). Every command answers `--version`. Published tags are immutable.
 
 ## Install from source
 
@@ -53,7 +58,7 @@ git clone -b port/lvmdap-rust https://github.com/<owner>/lvmdap_rust.git
 cd lvmdap_rust
 mkdir -p target/blaslink
 ln -s /path/to/site-packages/numpy.libs/libscipy_openblas64_-*.so target/blaslink/libscipy_openblas64_.so
-LIBRARY_PATH=$PWD/target/blaslink cargo build --release --locked --features "openblas64 qhull tap wcs"
+LIBRARY_PATH=$PWD/target/blaslink cargo build --release --locked --features "openblas64 qhull tap wcs plots rizzma"
 export LD_LIBRARY_PATH=/path/to/site-packages/numpy.libs:$PWD/vendor/qhull-8.0.2/lib
 target/release/lvm-dap-conf --version
 ```
@@ -66,7 +71,8 @@ Cargo features:
 | `qhull` | `scipy.spatial.Delaunay`, `find_simplex` and linear `griddata` through the vendored Qhull 8.0.2 |
 | `tap` | Live Gaia DR4 TAP queries (ureq with rustls) on a Gaia cache miss |
 | `wcs` | World coordinates through the `fits-well` crate 0.5.0 (cube reconstruction and cube products) |
-| `plots` | Figures with the `kuva` crate (SVG); build into a separate target directory |
+| `plots` | Figures with the `kuva` crate (SVG) |
+| `rizzma` | Figures with the `rizzma` crate 1.14.1 as well (implies `plots`); `plot_backend` in the YAML chooses one |
 
 The executables go into `target/release/`. They do not install or replace the Python commands. Keep them out of a
 production `PATH`.
@@ -149,7 +155,8 @@ lvm-dap-info-yaml results/00003489/dap-00003489.dap.fits.gz info.yaml
 
 The YAML keys and their meaning are those of LVM-DAP 2.1.6; see the
 [2.1.6 README](https://github.com/sdss/lvmdap/tree/8d5549427a5dfd86f21f1d017831c024d18ea1d9#common-yaml-settings).
-For comparisons, set `random_seed`: without it the seed is the current time, as in Python. Environment variables:
+For comparisons, set `random_seed`: without it the seed is the current time, as in Python. The key
+`plot_backend` (`rizzma` or `kuva`, default `rizzma`) chooses the figure renderer. Environment variables:
 
 | Variable | Effect |
 | --- | --- |
@@ -171,13 +178,16 @@ and the paths of the run.
 
 ## Deployment and validation status
 
-The verified five-command v3.0.1 bundle is installed on node E, node A,
-node B, node C, node D and node F. Older hosts use the private release
-runtime described in [deployment](deploy/README.md). Separate Rust binned
-and unbinned planners on the Slurm controller each passed 24 dry renders across the four
-reference inputs and six nodes. The planners have not submitted production
-jobs. The [production runbook](docs/PRODUCTION_RUNBOOK.md) documents the
-pilot gates, shared storage and node admission limits.
+The verified 3.1.0 bundle is installed on node E, node A, node B,
+node C, node D, node F and the report host, alongside the earlier releases for
+rollback. Older hosts use the private release runtime described in
+[deployment](deploy/README.md). The the Slurm controller planners for 3.1.0 generate
+binned and unbinned Slurm jobs that pass the production configuration.
+Binned jobs read only the Rust-binned SFrames
+(`lvmSFrame-bin-<id>-rust.fits`, made by `lvm-dap-bin-frame`). A production
+pilot on the Rust-binned frame 3489 completed the full workflow. The
+[production runbook](docs/PRODUCTION_RUNBOOK.md) documents the pilot gates,
+shared storage and node admission limits.
 
 | Area | Evidence and remaining work |
 | --- | --- |
@@ -193,27 +203,19 @@ acceptance criteria.
 
 ## Plotting
 
-Kuva is the current plotting backend through the optional `plots` feature.
-The owner deferred the Rizzma migration to v3.1.0. The isolated
-[comparison prototype](analysis/plot-backends/README.md) rendered the same
-saved 3489 data with Matplotlib, Kuva and Rizzma on node C. Its nine SVGs
-cover spectral fits, H-alpha maps and stellar population diagnostics. The
-updated Rizzma figures include a shared spectral power of ten, Å labels
-and scaled colour bars.
-
-| Backend | Median for three SVGs | Peak RSS |
-| --- | ---: | ---: |
-| Matplotlib | 0.70 s | 82.26 MiB |
-| Kuva | Below 0.01 s timer resolution | 5.87 MiB |
-| Rizzma | 0.01 s | 5.05 MiB |
-
-These runs establish headless rendering on node C. The timer cannot rank
-the two Rust renderers. Fleet smoke tests remain pending.
+Figures are drawn with Rizzma 1.14.1 (default) or Kuva, chosen by the YAML
+key `plot_backend`. Rizzma follows the matplotlib conventions of the Python
+figures more closely: right ascension increases to the left, spectra break at
+masked pixels, masked wavelength ranges are shaded, and binned fibre maps size
+each marker to its aperture. Rizzma SVG files are larger because text is
+written as outlines. The manual page
+[Kuva and Rizzma figures](docs/sphinx/kuva_rizzma.rst) compares 17 figures of
+binned frame 3489 drawn by both renderers from identical products.
 
 ## Scope and known limitations
 
-Version 3.0.2 implements the required functional inventory,
-including the simulator and Kuva figures. The validation table above
+Version 3.1.0 implements the required functional inventory,
+including the simulator and the Kuva and Rizzma figures. The validation table above
 records the remaining scientific and production gates. The Python
 `io.probe_method_time_consumption` helper uses `cProfile`. The temporary
 simulator reference overlay is documented with the pinned reference
@@ -235,8 +237,9 @@ issues. [Python 2.1.6 known issues](docs/PYTHON_2_1_6_KNOWN_ISSUES.md)
 
 All differences are listed with their evidence in [port/discrepancies.md](port/discrepancies.md). The deliberate ones:
 
-- **Program version and date.** `DAP_VER`/`dap_ver` are `3.0.1` and `DAP_DATE`/`dap_date` `2026-12-26` (Python:
-  `2.1.6`, `2026-12-16`). The Gaia cache `CODEVER` and the `code_version` text carry 3.0.1. `PRODVER` stays 2.1.6.
+- **Program version and date.** `DAP_VER`/`dap_ver` carry the Rust release (3.1.0) and `DAP_DATE`/`dap_date` its
+  release date, 2026-12-28 (Python: `2.1.6`, `2026-12-16`). The Gaia cache `CODEVER` and the `code_version` text carry
+  the Rust version. `PRODVER` stays 2.1.6.
   The comparison scripts report these values as expected differences.
 - **D8, `get_ratio`.** Where the stellar model is <= 0, the continuum ratio is exactly 1 (Python divides by zero
   there). Compared against a copy of the reference with only this change.
