@@ -57,6 +57,9 @@ use kuva::render::layout::Layout;
 use kuva::render::plots::Plot;
 use kuva::render::render::render_multiple;
 
+#[cfg(feature = "rizzma")]
+use rizzma::{core::color::Rgba, Figure};
+
 /// Default Python `guide_color="w"`, kept symbolically and mapped to CSS
 /// `white` only at the Kuva color boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -650,7 +653,7 @@ fn styled_guide(line: LinePlot, guide: &Guide) -> LinePlot {
     }
 }
 
-fn render_joint_panel(fig: &DeltaFigureData) -> String {
+fn render_joint_panel_kuva(fig: &DeltaFigureData) -> String {
     let x = &fig.joint_x_edges;
     let y = &fig.joint_y_edges;
     let rows: Vec<Vec<f64>> = fig.joint_counts.iter()
@@ -673,6 +676,94 @@ fn render_joint_panel(fig: &DeltaFigureData) -> String {
     SvgBackend.render_scene(&render_multiple(plots, layout))
 }
 
+fn render_joint_panel(fig: &DeltaFigureData) -> String {
+    crate::plot_dispatch!(render_joint_panel_kuva(fig), render_joint_panel_rizzma(fig))
+}
+
+#[cfg(feature = "rizzma")]
+fn rizzma_color(color: &ColorSpec) -> Option<Rgba> {
+    let hex = match color {
+        ColorSpec::MastaColor | ColorSpec::LightColor => return None,
+        ColorSpec::Named(name) => match name.as_str() {
+            "w" | "white" => "#ffffff",
+            "k" | "black" => "#000000",
+            "r" | "red" => "#ff0000",
+            "g" | "green" => "#008000",
+            "b" | "blue" => "#0000ff",
+            "c" | "cyan" => "#00ffff",
+            "m" | "magenta" => "#ff00ff",
+            "y" | "yellow" => "#ffff00",
+            other if other.starts_with('#') => other,
+            _ => {
+                // NOTE(rizzma): no named CSS-colour constructor is exposed; unknown names fall back to the Rizzma default colour.
+                return None;
+            }
+        },
+    };
+    Some(Rgba::from_hex(hex).expect("constant hexadecimal color"))
+}
+
+#[cfg(feature = "rizzma")]
+fn rizzma_dashes(style: LineStyle, linewidth: f64) -> Option<(f64, Vec<f64>)> {
+    match style {
+        LineStyle::Solid => None,
+        LineStyle::Dashed => Some((0.0, vec![3.7 * linewidth, 1.6 * linewidth])),
+        LineStyle::Dotted => Some((0.0, vec![1.0 * linewidth, 1.65 * linewidth])),
+    }
+}
+
+#[cfg(feature = "rizzma")]
+fn render_joint_panel_rizzma(fig: &DeltaFigureData) -> String {
+    let x = &fig.joint_x_edges;
+    let y = &fig.joint_y_edges;
+    let ncols = x.len().saturating_sub(1);
+    let nrows = y.len().saturating_sub(1);
+
+    // Rizzma image rows run from bottom to top, while the Kuva heatmap's
+    // first row is rendered at the top; reverse only the drawing order.
+    let rows: Vec<f64> = fig
+        .joint_counts
+        .iter()
+        .rev()
+        .flat_map(|row| row.iter().map(|&count| count as f64))
+        .collect();
+
+    let mut figure = Figure::new(8.0, 6.0);
+    {
+        let ax = figure.add_axes(0.12, 0.14, 0.84, 0.80);
+        ax.set_xlabel(fig.x_label.as_str())
+            .set_ylabel(fig.y_label.as_str());
+        ax.set_xlim(fig.x_limits[0], fig.x_limits[1]);
+        ax.set_ylim(fig.y_limits[0], fig.y_limits[1]);
+
+        for guide in &fig.joint_guides {
+            if guide.y >= fig.y_limits[0] && guide.y <= fig.y_limits[1] {
+                let xs = [fig.x_limits[0], fig.x_limits[1]];
+                let ys = [guide.y, guide.y];
+                if let Some(color) = rizzma_color(&guide.color) {
+                    ax.plot(&xs, &ys)
+                        .set_color(color)
+                        .set_linewidth(guide.width)
+                        .set_zorder(10.0)
+                        .set_dashes(rizzma_dashes(guide.style, guide.width));
+                } else {
+                    ax.plot(&xs, &ys)
+                        .set_linewidth(guide.width)
+                        .set_zorder(10.0)
+                        .set_dashes(rizzma_dashes(guide.style, guide.width));
+                }
+            }
+        }
+    }
+
+    let extent = [x[0], x[x.len() - 1], y[0], y[y.len() - 1]];
+    figure.axes_mut()[0]
+        .imshow(&rows, nrows, ncols)
+        .set_extent(extent)
+        .cmap("viridis");
+    figure.to_svg()
+}
+
 fn render_top_marginal(fig: &DeltaFigureData) -> String {
     render_marginal(&fig.joint_x_edges, &fig.x_marginal_counts, fig.x_limits, &[])
 }
@@ -681,7 +772,7 @@ fn render_right_marginal(fig: &DeltaFigureData) -> String {
     render_marginal(&fig.joint_y_edges, &fig.y_marginal_counts, fig.y_limits, &fig.y_marginal_guides)
 }
 
-fn render_marginal(edges: &[f64], counts: &[u64], limits: [f64; 2], guides: &[Guide]) -> String {
+fn render_marginal_kuva(edges: &[f64], counts: &[u64], limits: [f64; 2], guides: &[Guide]) -> String {
     let outline = histogram_outline(edges, counts.iter().map(|&count| count as f64));
     let mut plots = vec![Plot::Line(LinePlot::new().with_data(outline))];
     let top = counts.iter().copied().max().unwrap_or(1) as f64;
@@ -694,6 +785,42 @@ fn render_marginal(edges: &[f64], counts: &[u64], limits: [f64; 2], guides: &[Gu
     let layout = Layout::auto_from_plots(&plots)
         .with_x_axis_min(limits[0]).with_x_axis_max(limits[1]);
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+fn render_marginal(edges: &[f64], counts: &[u64], limits: [f64; 2], guides: &[Guide]) -> String {
+    crate::plot_dispatch!(render_marginal_kuva(edges, counts, limits, guides), render_marginal_rizzma(edges, counts, limits, guides))
+}
+
+#[cfg(feature = "rizzma")]
+fn render_marginal_rizzma(edges: &[f64], counts: &[u64], limits: [f64; 2], guides: &[Guide]) -> String {
+    let outline = histogram_outline(edges, counts.iter().map(|&count| count as f64));
+    let outline_x: Vec<f64> = outline.iter().map(|&(x, _)| x).collect();
+    let outline_y: Vec<f64> = outline.iter().map(|&(_, y)| y).collect();
+    let top = counts.iter().copied().max().unwrap_or(1) as f64;
+
+    let mut figure = Figure::new(8.0, 6.0);
+    let ax = figure.add_axes(0.12, 0.14, 0.84, 0.80);
+    ax.set_xlim(limits[0], limits[1]);
+    ax.plot(&outline_x, &outline_y);
+
+    for guide in guides {
+        if guide.y >= limits[0] && guide.y <= limits[1] {
+            let xs = [guide.y, guide.y];
+            let ys = [0.0, top];
+            if let Some(color) = rizzma_color(&guide.color) {
+                ax.plot(&xs, &ys)
+                    .set_color(color)
+                    .set_linewidth(guide.width)
+                    .set_dashes(rizzma_dashes(guide.style, guide.width));
+            } else {
+                ax.plot(&xs, &ys)
+                    .set_linewidth(guide.width)
+                    .set_dashes(rizzma_dashes(guide.style, guide.width));
+            }
+        }
+    }
+
+    figure.to_svg()
 }
 
 #[derive(Clone, Debug)]

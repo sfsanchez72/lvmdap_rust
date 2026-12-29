@@ -1,4 +1,4 @@
-//! Python vs Rust comparison figure (kuva, SVG). Not a port of any LVM-DAP routine: a validation tool.
+//! Python vs Rust comparison figure (SVG). Not a port of any LVM-DAP routine: a validation tool.
 //!
 //! usage: lvmdap-compare-plot VALUES.tsv OUT_PREFIX "routine" "data" "date"
 //! VALUES.tsv has one "python<TAB>rust" pair per line (lines starting with '#' are skipped; nan allowed).
@@ -9,6 +9,98 @@ use kuva::plot::scatter::ScatterPlot;
 use kuva::render::layout::{Layout, TickFormat};
 use kuva::render::plots::Plot;
 use kuva::render::render::render_multiple;
+
+fn scientific_ticks(values: impl Iterator<Item = f64>) -> bool {
+    let max = values
+        .filter(|x| x.is_finite())
+        .fold(0.0f64, |max, x| max.max(x.abs()));
+    max >= 1e4 || (max > 0.0 && max < 1e-3)
+}
+
+fn write_plot_kuva(
+    path: &str,
+    points: Vec<(f64, f64)>,
+    caption: &str,
+    stats: &str,
+    labels: (&str, &str),
+    color: &str,
+) -> std::io::Result<()> {
+    let tick = |scientific| if scientific { TickFormat::Sci } else { TickFormat::Auto };
+    let fx = tick(scientific_ticks(points.iter().map(|p| p.0)));
+    let fy = tick(scientific_ticks(points.iter().map(|p| p.1)));
+    let plots = vec![Plot::Scatter(
+        ScatterPlot::new().with_data(points).with_color(color).with_size(3.0),
+    )];
+    let layout = Layout::auto_from_plots(&plots)
+        .with_title(caption).with_title_wrap(70)
+        .with_subtitle(stats).with_subtitle_wrap(90)
+        .with_x_label(labels.0).with_y_label(labels.1)
+        .with_x_tick_format(fx).with_y_tick_format(fy);
+    std::fs::write(path, SvgBackend.render_scene(&render_multiple(plots, layout)))
+}
+
+fn write_plot(
+    path: &str,
+    points: Vec<(f64, f64)>,
+    caption: &str,
+    stats: &str,
+    labels: (&str, &str),
+    color: &str,
+) -> std::io::Result<()> {
+    lvmdap_rs::plot_dispatch!(write_plot_kuva(path, points, caption, stats, labels, color), write_plot_rizzma(path, points, caption, stats, labels, color))
+}
+
+#[cfg(feature = "rizzma")]
+fn write_plot_rizzma(
+    path: &str,
+    points: Vec<(f64, f64)>,
+    caption: &str,
+    stats: &str,
+    labels: (&str, &str),
+    color: &str,
+) -> std::io::Result<()> {
+    use rizzma::{axis::ticker::FuncFormatter, core::color::Rgba, Figure, HorizontalAlignment};
+
+    fn wrap(text: &str, width: usize) -> Vec<String> {
+        let mut lines = vec![String::new()];
+        for word in text.split_whitespace() {
+            let line = lines.last_mut().expect("at least one line");
+            if line.is_empty() {
+                line.push_str(word);
+            } else if line.chars().count() + 1 + word.chars().count() <= width {
+                line.push(' ');
+                line.push_str(word);
+            } else {
+                lines.push(word.to_owned());
+            }
+        }
+        lines
+    }
+
+    let (x, y): (Vec<_>, Vec<_>) = points.into_iter().unzip();
+    let caption = wrap(caption, 70);
+    let stats = wrap(stats, 90);
+    let total_height = 5.35 + 0.23 * (caption.len() + stats.len()) as f64;
+    let mut figure = Figure::new(9.0, total_height);
+    let ax = figure.add_axes(0.16, 0.65 / total_height, 0.80, 4.5 / total_height);
+    ax.set_xlabel(labels.0).set_ylabel(labels.1);
+    ax.scatter(&x, &y)
+        .set_sizes(vec![9.0])
+        .set_facecolors(vec![Rgba::from_hex(color).expect("constant hexadecimal color")]);
+    let scientific = || Box::new(FuncFormatter::from_fn(|value, _| format!("{value:.2e}")));
+    if scientific_ticks(x.iter().copied()) {
+        ax.xaxis_mut().set_formatter(scientific());
+    }
+    if scientific_ticks(y.iter().copied()) {
+        ax.yaxis_mut().set_formatter(scientific());
+    }
+    let lines = caption.iter().map(|line| (line, 12.0)).chain(stats.iter().map(|line| (line, 10.0)));
+    for (i, (line, size)) in lines.enumerate() {
+        let y = 1.0 - (0.18 + 0.23 * i as f64) / total_height;
+        figure.text(0.5, y, line.as_str()).set_ha(HorizontalAlignment::Center).set_size(size);
+    }
+    figure.save_svg(path)
+}
 
 fn main() {
     lvmdap_rs::version::exit_if_requested();
@@ -32,25 +124,22 @@ fn main() {
     let stats = format!("n={n} identical={same} max|d|={maxabs:.3e} max rel={maxrel:.3e} NaN mismatch={nan_mismatch}");
     println!("{stats}");
     let caption = format!("{} | {} | {}", a[3], a[4], a[5]);
-    // scientific tick labels when an axis spans large (>= 1e4) or small (< 1e-3) magnitudes
-    let fmt = |v: &mut dyn Iterator<Item = f64>| {
-        let m = v.filter(|x| x.is_finite()).fold(0.0f64, |m, x| m.max(x.abs()));
-        if m >= 1e4 || (m > 0.0 && m < 1e-3) { TickFormat::Sci } else { TickFormat::Auto }
-    };
-    // long captions are wrapped (they were cut off at the figure edge)
-    let wrap = 70;
-    let scatter = vec![Plot::Scatter(ScatterPlot::new().with_data(fin.clone()).with_color("steelblue").with_size(3.0))];
-    let (fx, fy) = (fmt(&mut fin.iter().map(|p| p.0)), fmt(&mut fin.iter().map(|p| p.1)));
-    let layout = Layout::auto_from_plots(&scatter).with_title(caption.clone()).with_title_wrap(wrap)
-        .with_subtitle(stats.clone()).with_subtitle_wrap(wrap + 20)
-        .with_x_label("Python").with_y_label("Rust").with_x_tick_format(fx).with_y_tick_format(fy);
-    std::fs::write(format!("{}_scatter.svg", a[2]), SvgBackend.render_scene(&render_multiple(scatter, layout))).expect("write");
+    write_plot(
+        &format!("{}_scatter.svg", a[2]),
+        fin,
+        &caption,
+        &stats,
+        ("Python", "Rust"),
+        "#4682b4",
+    ).expect("write");
     let resid: Vec<(f64, f64)> = pairs.iter().enumerate().filter(|(_, (p, r))| p.is_finite() && r.is_finite())
         .map(|(i, (p, r))| (i as f64, r - p)).collect();
-    let (rx, ry) = (fmt(&mut resid.iter().map(|p| p.0)), fmt(&mut resid.iter().map(|p| p.1)));
-    let rp = vec![Plot::Scatter(ScatterPlot::new().with_data(resid).with_color("crimson").with_size(3.0))];
-    let layout = Layout::auto_from_plots(&rp).with_title(caption).with_title_wrap(wrap)
-        .with_subtitle(format!("Rust − Python by index; {stats}")).with_subtitle_wrap(wrap + 20)
-        .with_x_label("index").with_y_label("Rust − Python").with_x_tick_format(rx).with_y_tick_format(ry);
-    std::fs::write(format!("{}_residual.svg", a[2]), SvgBackend.render_scene(&render_multiple(rp, layout))).expect("write");
+    write_plot(
+        &format!("{}_residual.svg", a[2]),
+        resid,
+        &caption,
+        &format!("Rust − Python by index; {stats}"),
+        ("index", "Rust − Python"),
+        "#dc143c",
+    ).expect("write");
 }

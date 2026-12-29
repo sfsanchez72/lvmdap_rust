@@ -185,7 +185,7 @@ pub fn simple_figure(a: &SimpleArgs) -> Result<SimpleFigure, String> {
 
 /// kuva SVG of the main panel of a [`SimpleFigure`].
 #[cfg(feature = "plots")]
-pub fn render(f: &SimpleFigure) -> String {
+pub fn render_kuva(f: &SimpleFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::line::LinePlot;
     use kuva::render::layout::Layout;
@@ -205,4 +205,158 @@ pub fn render(f: &SimpleFigure) -> String {
         .with_y_label(f.ylabel0.clone()).with_x_axis_min(f.xlim.0).with_x_axis_max(f.xlim.1)
         .with_y_axis_min(f.ylim0.0).with_y_axis_max(f.ylim0.1);
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+pub fn render(f: &SimpleFigure) -> String {
+    crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
+}
+
+#[cfg(feature = "rizzma")]
+fn rizzma_color(c: &SColor) -> rizzma::core::color::Rgba {
+    use rizzma::core::color::Rgba;
+    let alpha = match c {
+        SColor::Rgba(v) => v[3],
+        SColor::Name(_) => 1.0,
+    };
+    let hex = match c {
+        SColor::Rgba(c) => format!(
+            "#{:02x}{:02x}{:02x}",
+            (c[0] * 255.0).round() as u8,
+            (c[1] * 255.0).round() as u8,
+            (c[2] * 255.0).round() as u8
+        ),
+        SColor::Name(n) => match n.to_ascii_lowercase().as_str() {
+            "white" => "#ffffff".to_owned(),
+            "black" => "#000000".to_owned(),
+            "grey" | "gray" => "#808080".to_owned(),
+            _ => {
+                // NOTE(rizzma): named-colour lookup is not shown; Rgba::from_hex is the closest shown call.
+                "#000000".to_owned()
+            }
+        },
+    };
+    let mut rgba = Rgba::from_hex(&hex).expect("constant hexadecimal color");
+    rgba.a = alpha;
+    rgba
+}
+
+/// Rizzma SVG of a [`SimpleFigure`].
+#[cfg(feature = "rizzma")]
+pub fn render_rizzma(f: &SimpleFigure) -> String {
+    use rizzma::core::color::Rgba;
+    use rizzma::Figure;
+
+    let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+
+    // Reconstruct the 5 x 7 gridspec (left 0.075, right 0.97, bottom 0.12, top 0.99,
+    // hspace 0, wspace 0.05): ax0 = rows 0-3 x cols 0-5, ax1 = row 4 x cols 0-5,
+    // ax2 = col 6 x all rows (drawn as figure text because axis('off') is not shown).
+    let left = 0.075;
+    let right = 0.97;
+    let bottom = 0.12;
+    let top = 0.99;
+    let rows = 5.0;
+    let cols = 7.0;
+    let wspace = 0.05;
+    let row_h = (top - bottom) / rows;
+    let col_w = (right - left) / (cols + (cols - 1.0) * wspace);
+    let col_gap = col_w * wspace;
+    let main_w = 6.0 * col_w + 5.0 * col_gap;
+    let main_h = 4.0 * row_h;
+    let main_bottom = bottom + row_h;
+    let text_x = left + 6.0 * (col_w + col_gap);
+
+    {
+        let ax = figure.add_axes(left, main_bottom, main_w, main_h);
+        ax.set_ylabel(f.ylabel0.as_str());
+        ax.set_xlim(f.xlim.0, f.xlim.1);
+        ax.set_ylim(f.ylim0.0, f.ylim0.1);
+
+        ax.set_text_size(f.ax0_text.fontsize.unwrap_or(21.0));
+        ax.text(f.ax0_text.x, f.ax0_text.y, f.ax0_text.text.as_str());
+
+        if f.log {
+            ax.set_xscale_log(10.0);
+        }
+
+        for &(lo, hi) in &f.spans {
+            ax.axvspan(lo, hi);
+        }
+        // NOTE(rizzma): axvspan returns (), so the grey colour, alpha 1.0, and zorder 10 cannot be set with the shown signatures.
+
+        for l in &f.ax0_lines {
+            let mut line_color = rizzma_color(&l.color);
+            if let Some(alpha) = l.alpha {
+                line_color.a = alpha;
+            }
+            let mut artist = ax.plot(&l.x, &l.y).set_color(line_color);
+            if let Some(lw) = l.lw {
+                artist.set_linewidth(lw);
+            }
+            if let Some(label) = &l.label {
+                artist.set_label(label.as_str());
+            }
+        }
+
+        if !f.legend.is_empty() {
+            let entries: Vec<(Rgba, String)> = f.ax0_lines.iter()
+                .filter_map(|l| l.label.as_ref().map(|label| (rizzma_color(&l.color), label.clone())))
+                .collect();
+            ax.legend_at(entries, Default::default());
+            // NOTE(rizzma): legend_at supports only corner locations, so loc (0.5, 0.7) is approximated by the default UpperRight; frameon, handlelength, ncol, columnspacing, and size have no shown setters.
+        }
+        // NOTE(rizzma): no Locator implementation is shown for set_minor_locator; set_axis_off would hide the whole axes rather than only the x-axis, so the x-axis remains visible.
+    }
+
+    {
+        let ax = figure.add_axes(left, bottom, main_w, row_h);
+        ax.set_xlabel(f.xlabel.as_str());
+        ax.set_ylabel(f.ylabel1.as_str());
+        ax.set_xlim(f.xlim.0, f.xlim.1);
+        ax.set_ylim(f.ylim1.0, f.ylim1.1);
+
+        if f.log {
+            ax.set_xscale_log(10.0);
+        }
+
+        let (x, y0, y1, color, alpha) = &f.fill;
+        let mut fill_color = rizzma_color(&SColor::Rgba(*color));
+        fill_color.a = *alpha;
+        ax.fill_between_with_color(x, y0, y1, fill_color);
+
+        for l in &f.ax1_lines {
+            let mut line_color = rizzma_color(&l.color);
+            if let Some(alpha) = l.alpha {
+                line_color.a = alpha;
+            }
+            let mut artist = ax.plot(&l.x, &l.y).set_color(line_color);
+            if let Some(lw) = l.lw {
+                artist.set_linewidth(lw);
+            }
+            if let Some(label) = &l.label {
+                artist.set_label(label.as_str());
+            }
+        }
+
+        if f.ax1_lines.iter().any(|l| l.label.is_some()) {
+            let entries: Vec<(Rgba, String)> = f.ax1_lines.iter()
+                .filter_map(|l| l.label.as_ref().map(|label| (rizzma_color(&l.color), label.clone())))
+                .collect();
+            ax.legend_at(entries, Default::default());
+        }
+    }
+
+    {
+        let ax2 = figure.add_axes(text_x, bottom, col_w, top - bottom);
+        ax2.set_xlim(0.0, 1.0);
+        ax2.set_ylim(0.0, 1.0);
+        ax2.set_axis_off();
+        for pt in &f.ax2_texts {
+            ax2.set_text_size(pt.fontsize.unwrap_or(10.0));
+            ax2.text(pt.x, pt.y, pt.text.as_str());
+            // NOTE(rizzma): PText.color is None for all generated ax2 texts, so the default text colour is used.
+        }
+    }
+
+    figure.to_svg()
 }

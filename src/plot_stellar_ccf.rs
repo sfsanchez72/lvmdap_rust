@@ -92,7 +92,7 @@ pub fn ccf_figure(ccf: &CcfResult, fit3d_z: f64, label: &str, output_path: &str,
 
 /// matplotlib colour names used by the figure, as kuva colours.
 #[cfg(feature = "plots")]
-fn colour(c: &str) -> String {
+fn colour_kuva(c: &str) -> String {
     match c {
         "tab:cyan" => "#17becf".into(), "tab:red" => "#d62728".into(), "tab:green" => "#2ca02c".into(),
         "tab:blue" => "#1f77b4".into(), "k" => "#000000".into(),
@@ -101,9 +101,14 @@ fn colour(c: &str) -> String {
     }
 }
 
+#[cfg(feature = "plots")]
+fn colour(c: &str) -> String {
+    crate::plot_dispatch!(colour_kuva(c), colour_rizzma(c))
+}
+
 /// kuva SVG of a [`CcfFigure`] (two panels).
 #[cfg(feature = "plots")]
-pub fn render(f: &CcfFigure) -> String {
+pub fn render_kuva(f: &CcfFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::annotations::{ReferenceLine, ShadedRegion};
     use kuva::plot::line::{LinePlot, LineStyle};
@@ -121,21 +126,21 @@ pub fn render(f: &CcfFigure) -> String {
             match &l.kind {
                 LineKind::Data(x, y) => {
                     let pts: Vec<(f64, f64)> = x.iter().zip(y).map(|(&a, &b)| (a, b)).collect();
-                    panel.push(Plot::Line(LinePlot::new().with_data(pts).with_color(colour(&l.color)).with_stroke_width(lw)
+                    panel.push(Plot::Line(LinePlot::new().with_data(pts).with_color(colour_kuva(&l.color)).with_stroke_width(lw)
                         .with_line_style(style(&l.ls)).with_legend(l.label.clone())));
                 }
                 LineKind::HLine(y) => refs.push(ReferenceLine::horizontal(*y)),
                 LineKind::VLine(x) => refs.push(ReferenceLine::vertical(*x)),
             }
             if !matches!(l.kind, LineKind::Data(..)) {
-                let r = refs.pop().unwrap().with_color(colour(&l.color)).with_stroke_width(lw).with_label(l.label.clone());
+                let r = refs.pop().unwrap().with_color(colour_kuva(&l.color)).with_stroke_width(lw).with_label(l.label.clone());
                 refs.push(match style(&l.ls).dasharray() { Some(d) => r.with_dasharray(d), None => r });
             }
         }
         let mut layout = if panel.is_empty() { Layout::new((0.0, 1.0), (0.0, 1.0)) } else { Layout::auto_from_plots(&panel) };
         layout = layout.with_x_label(ax.xlabel.clone()).with_y_label(ax.ylabel.clone());
         if let Some((t, _)) = &ax.title { layout = layout.with_title(t.clone()).with_title_wrap(80); }
-        if let Some((a, b, c, _)) = &ax.span { layout = layout.with_shaded_region(ShadedRegion::vertical(*a, *b).with_color(colour(c))); }
+        if let Some((a, b, c, _)) = &ax.span { layout = layout.with_shaded_region(ShadedRegion::vertical(*a, *b).with_color(colour_kuva(c))); }
         for r in refs { layout = layout.with_reference_line(r); }
         plots.push(panel);
         layouts.push(layout);
@@ -144,4 +149,172 @@ pub fn render(f: &CcfFigure) -> String {
     let fig = Figure::new(1, 2).with_plots(plots).with_layouts(layouts)
         .with_col_width(0, w * 1.6 / 2.6).with_col_width(1, w / 2.6).with_figure_size(w, 450.0);
     SvgBackend.render_scene(&fig.render())
+}
+
+#[cfg(feature = "plots")]
+pub fn render(f: &CcfFigure) -> String {
+    crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
+}
+
+/// matplotlib colour names used by the figure, as hexadecimal colours for Rizzma.
+#[cfg(feature = "rizzma")]
+fn colour_rizzma(c: &str) -> String {
+    match c {
+        "tab:cyan" => "#17becf".into(), "tab:red" => "#d62728".into(), "tab:green" => "#2ca02c".into(),
+        "tab:blue" => "#1f77b4".into(), "k" => "#000000".into(),
+        g if g.parse::<f64>().is_ok() => { let v = (g.parse::<f64>().unwrap() * 255.0).round() as u8; format!("#{v:02x}{v:02x}{v:02x}") }
+        other => other.into(),
+    }
+}
+
+/// Rizzma SVG of a [`CcfFigure`] (two panels).
+#[cfg(feature = "rizzma")]
+pub fn render_rizzma(f: &CcfFigure) -> String {
+    use rizzma::{core::color::Rgba, Figure};
+
+    fn data_bounds(ax: &CcfAxes) -> Option<(f64, f64, f64, f64)> {
+        let mut xmin = f64::INFINITY;
+        let mut xmax = f64::NEG_INFINITY;
+        let mut ymin = f64::INFINITY;
+        let mut ymax = f64::NEG_INFINITY;
+        let mut any = false;
+        for l in &ax.lines {
+            if let LineKind::Data(xs, ys) = &l.kind {
+                for (&x, &y) in xs.iter().zip(ys) {
+                    if x.is_finite() && y.is_finite() {
+                        any = true;
+                        xmin = xmin.min(x);
+                        xmax = xmax.max(x);
+                        ymin = ymin.min(y);
+                        ymax = ymax.max(y);
+                    }
+                }
+            }
+        }
+        any.then_some((xmin, xmax, ymin, ymax))
+    }
+
+    fn dash_pattern(ls: &str, lw: f64) -> Option<(f64, Vec<f64>)> {
+        match ls {
+            "--" | "dashed" => Some((0.0, vec![3.7 * lw, 1.6 * lw])),
+            ":" | "dotted" => Some((0.0, vec![1.0 * lw, 1.65 * lw])),
+            "-." | "dashdot" => Some((0.0, vec![6.4 * lw, 1.6 * lw, 1.0 * lw, 1.6 * lw])),
+            _ => None,
+        }
+    }
+
+    let (r0, r1) = f.width_ratios;
+    let ratio_sum = r0 + r1;
+    let total_width = 0.87;
+    let gap = 0.07;
+    let unit_width = (total_width - gap) / ratio_sum;
+    let widths = [unit_width * r0, unit_width * r1];
+    let lefts = [0.08, 0.08 + widths[0] + gap];
+    let bottom = 0.17;
+    let height = 0.68;
+
+    let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+    for (i, ax_fig) in f.axes.iter().enumerate() {
+        let ax = figure.add_axes(lefts[i], bottom, widths[i], height);
+
+        if let Some((title, _)) = &ax_fig.title {
+            ax.set_title(title.as_str());
+            // NOTE(rizzma): set_title accepts only the title text; font size 9.0 and 80-column wrapping are unavailable in the listed API.
+        }
+        ax.set_xlabel(ax_fig.xlabel.as_str()).set_ylabel(ax_fig.ylabel.as_str());
+
+        let bounds = data_bounds(ax_fig);
+        let (xmin, xmax, ymin, ymax) = bounds.unwrap_or((0.0, 1.0, 0.0, 1.0));
+        let mut legend_entries: Vec<(Rgba, String)> = Vec::new();
+
+        if let Some((a, b, c, _)) = &ax_fig.span {
+            if a.is_finite() && b.is_finite() {
+                let (mut lo, mut hi) = if a <= b { (*a, *b) } else { (*b, *a) };
+                if bounds.is_some() {
+                    lo = lo.max(xmin);
+                    hi = hi.min(xmax);
+                }
+                if lo < hi {
+                    let xs = [lo, hi];
+                    let y1 = [ymin, ymin];
+                    let y2 = [ymax, ymax];
+                    let mut span_color = Rgba::from_hex(&colour_rizzma(c)).expect("constant hexadecimal color");
+                    span_color.a = 1.0;
+                    ax.fill_between_with_color(&xs, &y1, &y2, span_color);
+                }
+            }
+        }
+
+        for l in &ax_fig.lines {
+            let lw = l.lw.unwrap_or(1.5);
+            match &l.kind {
+                LineKind::Data(xs, ys) => {
+                    let hex = colour_rizzma(&l.color);
+                    let artist = ax.plot(xs, ys);
+                    artist
+                        .set_color(Rgba::from_hex(&hex).expect("constant hexadecimal color"))
+                        .set_label(l.label.as_str())
+                        .set_linewidth(lw)
+                        .set_dashes(dash_pattern(&l.ls, lw));
+
+                    if let Some(marker) = &l.marker {
+                        artist
+                            .set_marker(marker.as_str())
+                            .set_markersize(9.0);
+                    }
+
+                    legend_entries.push((
+                        Rgba::from_hex(&hex).expect("constant hexadecimal color"),
+                        l.label.clone(),
+                    ));
+                }
+                LineKind::HLine(y) => {
+                    let y = *y;
+                    if y.is_finite() && (bounds.is_none() || (y >= ymin && y <= ymax)) {
+                        let xs = vec![xmin, xmax];
+                        let ys = vec![y, y];
+                        let hex = colour_rizzma(&l.color);
+                        // NOTE(rizzma): axhline accepts only y and returns (), so it cannot retain the line's colour, width, or label; keep the bounded two-point plot as the closest styled reference line.
+                        ax.plot(&xs, &ys)
+                            .set_color(Rgba::from_hex(&hex).expect("constant hexadecimal color"))
+                            .set_label(l.label.as_str())
+                            .set_linewidth(lw)
+                            .set_dashes(dash_pattern(&l.ls, lw));
+                        legend_entries.push((
+                            Rgba::from_hex(&hex).expect("constant hexadecimal color"),
+                            l.label.clone(),
+                        ));
+                    }
+                }
+                LineKind::VLine(x) => {
+                    let x = *x;
+                    if x.is_finite() && (bounds.is_none() || (x >= xmin && x <= xmax)) {
+                        let xs = vec![x, x];
+                        let ys = vec![ymin, ymax];
+                        let hex = colour_rizzma(&l.color);
+                        // NOTE(rizzma): axvline accepts only x and returns (), so it cannot retain the line's colour, width, or label; keep the bounded two-point plot as the closest styled reference line.
+                        ax.plot(&xs, &ys)
+                            .set_color(Rgba::from_hex(&hex).expect("constant hexadecimal color"))
+                            .set_label(l.label.as_str())
+                            .set_linewidth(lw)
+                            .set_dashes(dash_pattern(&l.ls, lw));
+                        legend_entries.push((
+                            Rgba::from_hex(&hex).expect("constant hexadecimal color"),
+                            l.label.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+
+        if !legend_entries.is_empty() {
+            ax.legend_at(legend_entries, Default::default());
+            // NOTE(rizzma): legend_at has no font-size argument; the requested 7.0 legend size is unavailable.
+        }
+        if bounds.is_none() {
+            ax.set_xlim(0.0, 1.0);
+            ax.set_ylim(0.0, 1.0);
+        }
+    }
+    figure.to_svg()
 }

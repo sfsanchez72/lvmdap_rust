@@ -38,6 +38,9 @@ use kuva::render::layout::Layout;
 use kuva::render::plots::Plot;
 use kuva::render::render::render_multiple;
 
+#[cfg(feature = "rizzma")]
+use rizzma::{axis::ticker::FuncFormatter, core::color::Rgba, Figure};
+
 /// Site color defaults referenced by the Python code.
 /// The pinned excerpt does not include the literal constants.
 pub const MASTAR_COLOR: &str = "#4c78a8";
@@ -635,12 +638,36 @@ fn default_joint_geometry() -> JointPlotGeometry {
 
 /// Render the numerical figure data as three single-panel Kuva SVGs.
 /// Explicit panel geometry is returned for an external SVG compositor.
+pub fn render_consistency_plot_hist_svg_kuva(
+    fig: &HistogramFigureData,
+) -> Result<RenderedPanels, String> {
+    let joint_svg = render_joint_panel_kuva(fig);
+    let marginal_x_svg = render_marginal_x_panel_kuva(fig);
+    let marginal_y_svg = render_marginal_y_panel_kuva(fig);
+
+    Ok(RenderedPanels {
+        joint_svg,
+        marginal_x_svg,
+        marginal_y_svg,
+        geometry: fig.geometry,
+    })
+}
+
 pub fn render_consistency_plot_hist_svg(
     fig: &HistogramFigureData,
 ) -> Result<RenderedPanels, String> {
-    let joint_svg = render_joint_panel(fig);
-    let marginal_x_svg = render_marginal_x_panel(fig);
-    let marginal_y_svg = render_marginal_y_panel(fig);
+    crate::plot_dispatch!(render_consistency_plot_hist_svg_kuva(fig), render_consistency_plot_hist_svg_rizzma(fig))
+}
+
+/// Render the numerical figure data as three single-panel Rizzma SVGs.
+/// Explicit panel geometry is returned for an external SVG compositor.
+#[cfg(feature = "rizzma")]
+pub fn render_consistency_plot_hist_svg_rizzma(
+    fig: &HistogramFigureData,
+) -> Result<RenderedPanels, String> {
+    let joint_svg = render_joint_panel_rizzma(fig);
+    let marginal_x_svg = render_marginal_x_panel_rizzma(fig);
+    let marginal_y_svg = render_marginal_y_panel_rizzma(fig);
 
     Ok(RenderedPanels {
         joint_svg,
@@ -659,7 +686,7 @@ fn histogram_outline(edges: &[f64], heights: impl Iterator<Item = f64>) -> Vec<(
     points
 }
 
-fn render_joint_panel(fig: &HistogramFigureData) -> String {
+fn render_joint_panel_kuva(fig: &HistogramFigureData) -> String {
     let x = &fig.joint.x_edges;
     let y = &fig.joint.y_edges;
     let heatmap = Heatmap::new()
@@ -687,16 +714,143 @@ fn render_joint_panel(fig: &HistogramFigureData) -> String {
     SvgBackend.render_scene(&render_multiple(plots, layout))
 }
 
+fn render_joint_panel(fig: &HistogramFigureData) -> String {
+    crate::plot_dispatch!(render_joint_panel_kuva(fig), render_joint_panel_rizzma(fig))
+}
+
+#[cfg(feature = "rizzma")]
+fn render_joint_panel_rizzma(fig: &HistogramFigureData) -> String {
+    let x_edges = &fig.joint.x_edges;
+    let y_edges = &fig.joint.y_edges;
+    let nx = x_edges.len().saturating_sub(1).max(1);
+    let ny = y_edges.len().saturating_sub(1).max(1);
+    let x0 = x_edges[0];
+    let x1 = x_edges[x_edges.len() - 1];
+    let y0 = y_edges[0];
+    let y1 = y_edges[y_edges.len() - 1];
+
+    // Rizzma's imshow row order is opposite Kuva's heatmap row order.
+    let values: Vec<f64> = fig
+        .joint
+        .probabilities
+        .iter()
+        .rev()
+        .flat_map(|row| row.iter().copied())
+        .collect();
+
+    let mut vmin = f64::INFINITY;
+    let mut vmax = f64::NEG_INFINITY;
+    for &v in &values {
+        if v < vmin {
+            vmin = v;
+        }
+        if v > vmax {
+            vmax = v;
+        }
+    }
+    if !vmin.is_finite() {
+        vmin = 0.0;
+    }
+    if !vmax.is_finite() {
+        vmax = 1.0;
+    }
+
+    let mut figure = Figure::new(6.4, 4.8);
+    let ax = figure.add_axes(0.14, 0.14, 0.80, 0.76);
+    ax.set_xlabel(fig.x_label.as_str())
+        .set_ylabel(fig.y_label.as_str());
+
+    ax.imshow(&values, ny, nx)
+        .cmap("viridis")
+        .vmin(vmin)
+        .vmax(vmax)
+        .set_extent([x0, x1, y0, y1]);
+
+    let [lo, hi] = fig.x_range;
+    ax.set_xlim(lo, hi);
+    ax.set_ylim(lo, hi);
+
+    ax.xaxis_mut()
+        .set_formatter(Box::new(FuncFormatter::from_fn(|value, _| {
+            format_rizzma_tick(value)
+        })));
+    ax.yaxis_mut()
+        .set_formatter(Box::new(FuncFormatter::from_fn(|value, _| {
+            format_rizzma_tick(value)
+        })));
+
+    for (index, guide) in [
+        &fig.guides.identity,
+        &fig.guides.plus,
+        &fig.guides.minus,
+    ]
+        .into_iter()
+        .enumerate()
+    {
+        let (gx, gy): (Vec<f64>, Vec<f64>) = guide.iter().copied().unzip();
+        let line = ax.plot(&gx, &gy);
+        line.set_color(rizzma_color(fig.colors.guide_color.as_str()));
+        let lw = 1.5;
+        line.set_linewidth(lw);
+        let style = if index == 0 { "-" } else { "--" };
+        line.set_dashes(rizzma_dash_pattern(style, lw));
+    }
+
+    let subtitle = format!(
+        "{}: μ={:.2}, σ={:.2}; {}: μ={:.2}, σ={:.2} {}",
+        fig.x_label, fig.summary_x.mean, fig.summary_x.std,
+        fig.y_label, fig.summary_y.mean, fig.summary_y.std, fig.unit,
+    );
+    // NOTE(rizzma): Rizzma 1.14.1 exposes no subtitle setter in the provided
+    // signatures; set_title is used as the closest available call.
+    ax.set_title(subtitle);
+
+    figure.to_svg()
+}
+
+#[cfg(feature = "rizzma")]
+fn rizzma_dash_pattern(style: &str, lw: f64) -> Option<(f64, Vec<f64>)> {
+    match style {
+        "--" | "dashed" => Some((0.0, vec![3.7 * lw, 1.6 * lw])),
+        ":" | "dotted" => Some((0.0, vec![1.0 * lw, 1.65 * lw])),
+        "-." | "dashdot" => Some((
+            0.0,
+            vec![6.4 * lw, 1.6 * lw, 1.0 * lw, 1.6 * lw],
+        )),
+        "-" | "solid" => None,
+        _ => None,
+    }
+}
+
+fn render_marginal_x_panel_kuva(fig: &HistogramFigureData) -> String {
+    render_marginal_kuva(&fig.marginal_x, &fig.summary_x, &fig.x_label, fig.x_range)
+}
+
 fn render_marginal_x_panel(fig: &HistogramFigureData) -> String {
-    render_marginal(&fig.marginal_x, &fig.summary_x, &fig.x_label, fig.x_range)
+    crate::plot_dispatch!(render_marginal_x_panel_kuva(fig), render_marginal_x_panel_rizzma(fig))
+}
+
+#[cfg(feature = "rizzma")]
+fn render_marginal_x_panel_rizzma(fig: &HistogramFigureData) -> String {
+    render_marginal_rizzma(&fig.marginal_x, &fig.summary_x, &fig.x_label, fig.x_range)
+}
+
+fn render_marginal_y_panel_kuva(fig: &HistogramFigureData) -> String {
+    // The separate panel uses the measurement as its horizontal axis.
+    render_marginal_kuva(&fig.marginal_y, &fig.summary_y, &fig.y_label, fig.x_range)
 }
 
 fn render_marginal_y_panel(fig: &HistogramFigureData) -> String {
-    // The separate panel uses the measurement as its horizontal axis.
-    render_marginal(&fig.marginal_y, &fig.summary_y, &fig.y_label, fig.x_range)
+    crate::plot_dispatch!(render_marginal_y_panel_kuva(fig), render_marginal_y_panel_rizzma(fig))
 }
 
-fn render_marginal(hist: &MarginalHistogram, summary: &ColumnSummary, label: &str, limits: [f64; 2]) -> String {
+#[cfg(feature = "rizzma")]
+fn render_marginal_y_panel_rizzma(fig: &HistogramFigureData) -> String {
+    // The separate panel uses the measurement as its horizontal axis.
+    render_marginal_rizzma(&fig.marginal_y, &fig.summary_y, &fig.y_label, fig.x_range)
+}
+
+fn render_marginal_kuva(hist: &MarginalHistogram, summary: &ColumnSummary, label: &str, limits: [f64; 2]) -> String {
     let outline = histogram_outline(&hist.edges, hist.probabilities.iter().copied());
     let mut plots = vec![Plot::Line(LinePlot::new().with_data(outline))];
     let top = hist.probabilities.iter().copied().fold(0.0, f64::max);
@@ -709,6 +863,96 @@ fn render_marginal(hist: &MarginalHistogram, summary: &ColumnSummary, label: &st
         .with_x_axis_min(limits[0]).with_x_axis_max(limits[1])
         .with_x_label(label).with_y_label("Probability");
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+fn render_marginal(hist: &MarginalHistogram, summary: &ColumnSummary, label: &str, limits: [f64; 2]) -> String {
+    crate::plot_dispatch!(render_marginal_kuva(hist, summary, label, limits), render_marginal_rizzma(hist, summary, label, limits))
+}
+
+#[cfg(feature = "rizzma")]
+fn render_marginal_rizzma(
+    hist: &MarginalHistogram,
+    summary: &ColumnSummary,
+    label: &str,
+    limits: [f64; 2],
+) -> String {
+    let outline = histogram_outline(&hist.edges, hist.probabilities.iter().copied());
+    let (x, y): (Vec<f64>, Vec<f64>) = outline.into_iter().unzip();
+
+    let mut figure = Figure::new(6.4, 4.8);
+    let ax = figure.add_axes(0.14, 0.14, 0.80, 0.76);
+    ax.set_xlabel(label).set_ylabel("Probability");
+    ax.set_xlim(limits[0], limits[1]);
+    ax.plot(&x, &y);
+
+    let top = hist.probabilities.iter().copied().fold(0.0, f64::max);
+    for xv in [
+        summary.mean,
+        summary.mean - summary.std,
+        summary.mean + summary.std,
+    ] {
+        if xv >= limits[0] && xv <= limits[1] {
+            let vx = [xv, xv];
+            let vy = [0.0, top];
+            ax.plot(&vx, &vy);
+        }
+    }
+
+    figure.to_svg()
+}
+
+#[cfg(feature = "rizzma")]
+fn rizzma_color(spec: &str) -> Rgba {
+    let spec = spec.trim();
+    match spec {
+        "w" | "white" => Rgba {
+            r: 1.0,
+            g: 1.0,
+            b: 1.0,
+            a: 1.0,
+        },
+        "k" | "black" => Rgba {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 1.0,
+        },
+        _ => {
+            if let Some(color) = Rgba::from_hex(spec) {
+                color
+            } else {
+                // NOTE(rizzma): the provided Rgba API exposes channels and hex
+                // parsing but no general CSS named-color parser; unknown names
+                // fall back to opaque black.
+                Rgba {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 1.0,
+                }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "rizzma")]
+fn format_rizzma_tick(value: f64) -> String {
+    if value == 0.0 {
+        "0".to_string()
+    } else if !value.is_finite() {
+        format!("{value}")
+    } else if value.abs() >= 1.0e4 || value.abs() < 1.0e-2 {
+        format!("{value:.2e}")
+    } else {
+        let mut s = format!("{value:.3}");
+        while s.contains('.') && s.ends_with('0') {
+            s.pop();
+        }
+        if s.ends_with('.') {
+            s.pop();
+        }
+        s
+    }
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@
 
 use std::error::Error;
 use std::fmt;
+
 use std::sync::Arc;
 
 use kuva::backend::svg::SvgBackend;
@@ -26,6 +27,13 @@ use kuva::plot::line::LinePlot;
 use kuva::render::layout::Layout;
 use kuva::render::plots::Plot;
 use kuva::render::render::render_multiple;
+
+#[cfg(feature = "rizzma")]
+use rizzma::axis::ticker::FuncFormatter;
+#[cfg(feature = "rizzma")]
+use rizzma::core::color::Rgba;
+#[cfg(feature = "rizzma")]
+use rizzma::Figure;
 
 /// Wavelength fitting window from the Python routine: [3800, 6850].
 pub const WAVELENGTH_LIMITS: (f64, f64) = (3800.0, 6850.0);
@@ -497,7 +505,7 @@ pub fn build_final_resume_figure(
 
 /// Render numerical data with Kuva and return UTF-8 SVG bytes.  This function
 /// writes no files and performs no plot-mode side effects.
-pub fn render_final_resume_svg(
+pub fn render_final_resume_svg_kuva(
     figure: &FinalResumeFigure,
 ) -> Result<Vec<u8>, FinalResumeError> {
     // Spectral panel: observed, model, residual, in the original plotting
@@ -552,6 +560,173 @@ pub fn render_final_resume_svg(
     let heatmap_svg = render_scene_string(heatmap_plots, heatmap_layout)?;
 
     let geometry = final_resume_panel_geometry();
+
+    let mut outer = String::new();
+    outer.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\">",
+        CANVAS_WIDTH, CANVAS_HEIGHT, CANVAS_WIDTH, CANVAS_HEIGHT
+    ));
+    outer.push_str(&format!(
+        "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"white\"/>",
+        CANVAS_WIDTH, CANVAS_HEIGHT
+    ));
+    outer.push_str(&embed_kuva_panel(&spectral_svg, geometry[0])?);
+    outer.push_str(&render_annotation_panel(
+        &figure.annotation_lines,
+        geometry[1],
+    ));
+    outer.push_str(&embed_kuva_panel(&heatmap_svg, geometry[2])?);
+    outer.push_str("</svg>");
+
+    Ok(outer.into_bytes())
+}
+
+pub fn render_final_resume_svg(
+    figure: &FinalResumeFigure,
+) -> Result<Vec<u8>, FinalResumeError> {
+    crate::plot_dispatch!(render_final_resume_svg_kuva(figure), render_final_resume_svg_rizzma(figure))
+}
+
+/// Render numerical data with Rizzma and return UTF-8 SVG bytes.  This function
+/// writes no files and performs no plot-mode side effects.
+#[cfg(feature = "rizzma")]
+pub fn render_final_resume_svg_rizzma(
+    figure: &FinalResumeFigure,
+) -> Result<Vec<u8>, FinalResumeError> {
+    let geometry = final_resume_panel_geometry();
+
+    // Spectral panel.
+    let spectral_rect = geometry[0];
+    let mut spectral_figure = Figure::new(
+        spectral_rect.width / LATEX_PPI,
+        spectral_rect.height / LATEX_PPI,
+    );
+    {
+        let ax = spectral_figure.add_axes(0.08, 0.20, 0.90, 0.75);
+        ax.set_xlabel("Wavelength [Å]");
+        ax.set_ylabel("Flux [10⁻¹⁶ erg s⁻¹ cm⁻²]");
+        ax.set_xlim(figure.wavelength_limits.0, figure.wavelength_limits.1);
+
+        ax.plot(&figure.wavelength, &figure.observed_flux)
+            .set_color(Rgba::from_hex("#000000").expect("constant hexadecimal color"));
+        ax.plot(&figure.wavelength, &figure.fitted_flux)
+            .set_color(Rgba::from_hex("#ffff00").expect("constant hexadecimal color"));
+        ax.plot(&figure.wavelength, &figure.residual_flux)
+            .set_color(Rgba::from_hex("#ff0000").expect("constant hexadecimal color"));
+
+        let mut y_min = f64::INFINITY;
+        let mut y_max = f64::NEG_INFINITY;
+        for values in [
+            &figure.observed_flux,
+            &figure.fitted_flux,
+            &figure.residual_flux,
+        ] {
+            for &value in values {
+                if value.is_finite() {
+                    y_min = y_min.min(value);
+                    y_max = y_max.max(value);
+                }
+            }
+        }
+        if !y_min.is_finite() || !y_max.is_finite() {
+            y_min = -1.0;
+            y_max = 1.0;
+        }
+
+        let rule_lw = 1.0_f64;
+        let dotted_pattern = vec![1.0 * rule_lw, 1.65 * rule_lw];
+        let dashed_pattern = vec![3.7 * rule_lw, 1.6 * rule_lw];
+
+        for (masks, color_hex) in [
+            (&figure.spectral_masks, "#777777"),
+            (&figure.emission_masks, "#2454a4"),
+        ] {
+            for [left, right] in masks.iter().copied() {
+                for x in [left, right] {
+                    let line = ax.plot(&[x, x], &[y_min, y_max]);
+                    line.set_linewidth(rule_lw);
+                    line.set_color(
+                        Rgba::from_hex(color_hex).expect("constant hexadecimal color"),
+                    );
+                    line.set_dashes(Some((0.0, dotted_pattern.clone())));
+                }
+            }
+        }
+
+        for &wave in &figure.eline_wavelengths {
+            let line = ax.plot(&[wave, wave], &[y_min, y_max]);
+            line.set_linewidth(rule_lw);
+            line.set_color(Rgba::from_hex("#000000").expect("constant hexadecimal color"));
+            line.set_dashes(Some((0.0, dashed_pattern.clone())));
+        }
+    }
+    let spectral_svg = spectral_figure.to_svg();
+
+    // Heatmap panel.  Kuva receives the rows in reverse order; Rizzma's imshow
+    // needs the opposite row order, which is the stored descending-metallicity
+    // order itself.
+    let heatmap_rect = geometry[2];
+    let mut heatmap_figure = Figure::new(
+        heatmap_rect.width / LATEX_PPI,
+        heatmap_rect.height / LATEX_PPI,
+    );
+    let nrows = figure.heatmap_rows.len();
+    let ncols = figure.heatmap_rows.first().map_or(0, Vec::len);
+    let values: Vec<f64> = figure
+        .heatmap_rows
+        .iter()
+        .flat_map(|row| row.iter().copied())
+        .collect();
+    {
+        let ax = heatmap_figure.add_axes(0.06, 0.28, 0.92, 0.66);
+        ax.set_xlabel("log t★ [yr]");
+        ax.set_ylabel("log Z★ [Z/Z☉]");
+        ax.imshow(&values, nrows, ncols)
+            .cmap("Blues")
+            .vmin(figure.color_limits.0)
+            .vmax(figure.color_limits.1);
+
+        let xticks: Vec<f64> = (0..ncols).map(|index| index as f64).collect();
+        ax.set_xticks(&xticks);
+        let age_ticks = figure.heatmap_age_tick_log10_yr.clone();
+        ax.xaxis_mut().set_formatter(Box::new(FuncFormatter::from_fn(
+            move |value, _| {
+                let rounded = value.round();
+                if rounded >= 0.0 {
+                    let index = rounded as usize;
+                    if let Some(age) = age_ticks.get(index) {
+                        return format!("{age:.2}");
+                    }
+                }
+                String::new()
+            },
+        )));
+
+        // NOTE(rizzma): the shown Rizzma 1.14.1 API has no y-axis formatter or
+        // tick-label setter, so set_yticks sets numeric positions only.
+        let yticks: Vec<f64> = (0..nrows).map(|index| index as f64).collect();
+        ax.set_yticks(&yticks);
+
+        let precision = match figure.heatmap_annotation_format {
+            ".1f" => 1,
+            ".3f" => 3,
+            _ => 2,
+        };
+        for (row_index, row) in figure.heatmap_rows.iter().enumerate() {
+            for (col_index, &value) in row.iter().enumerate() {
+                if value.is_finite() {
+                    ax.text(
+                        col_index as f64,
+                        row_index as f64,
+                        format!("{:.*}", precision, value),
+                    );
+                    // NOTE(rizzma): Axes::text returns the Axes, so the cell label cannot be centred
+                    // (Rizzma 1.14.1 exposes set_ha only on figure-level Text).
+                }
+            }
+        }
+    }
+    let heatmap_svg = heatmap_figure.to_svg();
 
     let mut outer = String::new();
     outer.push_str(&format!(
@@ -843,27 +1018,15 @@ fn xml_escape(text: &str) -> String {
 }
 
 fn display_annotation(line: &str) -> String {
+    // 3.1.0 fix: the A_V, <log t> and <log Z> patterns had line breaks where "\rm" and "\right" belong, so
+    // these labels kept their raw TeX. They now match the labels written by `build_annotation_lines`.
     line.replace(r"$\chi^2$", "χ²")
         .replace(r"$\sigma^\star$", "σ★")
-        .replace(r"${
-m A}_{
-m V}^\star$", "Aᵥ★")
-        .replace(r"$\left< \log {
-m t^\star}
-ight>_{
-m L}$", "⟨log t★⟩ L")
-        .replace(r"$\left< \log {
-m t^\star}
-ight>_{
-m M}$", "⟨log t★⟩ M")
-        .replace(r"$\left< \log {
-m Z}^\star
-ight>_{
-m L}$", "⟨log Z★⟩ L")
-        .replace(r"$\left< \log {
-m Z}^\star
-ight>_{
-m M}$", "⟨log Z★⟩ M")
+        .replace(r"${\rm A}_{\rm V}^\star$", "Aᵥ★")
+        .replace(r"$\left< \log {\rm t^\star} \right>_{\rm L}$", "⟨log t★⟩ L")
+        .replace(r"$\left< \log {\rm t^\star} \right>_{\rm M}$", "⟨log t★⟩ M")
+        .replace(r"$\left< \log {\rm Z}^\star \right>_{\rm L}$", "⟨log Z★⟩ L")
+        .replace(r"$\left< \log {\rm Z}^\star \right>_{\rm M}$", "⟨log Z★⟩ M")
         .replace("+/-", "±")
 }
 

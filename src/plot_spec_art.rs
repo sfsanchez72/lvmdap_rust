@@ -410,7 +410,7 @@ fn art_typed<T: ArtFloat>(a: &ArtArgs, hdu_form: bool, px: &[T], ny: usize, nx: 
 
 /// kuva SVG of the main panel of an [`ArtFigure`].
 #[cfg(feature = "plots")]
-pub fn render(f: &ArtFigure) -> String {
+pub fn render_kuva(f: &ArtFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::line::LinePlot;
     use kuva::render::layout::Layout;
@@ -426,4 +426,172 @@ pub fn render(f: &ArtFigure) -> String {
         .with_y_label(f.ylabel.clone()).with_x_axis_min(f.xlim.0).with_x_axis_max(f.xlim.1)
         .with_y_axis_min(f.ylim0.0).with_y_axis_max(f.ylim0.1);
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+#[cfg(feature = "plots")]
+pub fn render(f: &ArtFigure) -> String {
+    crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
+}
+
+/// rizzma SVG of an [`ArtFigure`] (`rizzma`).
+#[cfg(feature = "rizzma")]
+pub fn render_rizzma(f: &ArtFigure) -> String {
+    use rizzma::{core::color::Rgba, Figure};
+
+    let rgba = |name: &str, alpha: f64| -> Rgba {
+        let hex: &str = match name {
+            "black" | "k" => "#000000",
+            "red" | "r" => "#ff0000",
+            "deepskyblue" => "#00bfff",
+            "blue" | "b" => "#0000ff",
+            "gold" => "#ffd700",
+            "forestgreen" => "#228b22",
+            "darkorange" => "#ff8c00",
+            "lightgrey" | "lightgray" => "#d3d3d3",
+            "darkgrey" | "darkgray" => "#a9a9a9",
+            "grey" | "gray" => "#808080",
+            "white" | "w" => "#ffffff",
+            "green" | "g" => "#008000",
+            "orange" => "#ffa500",
+            "purple" => "#800080",
+            "cyan" | "c" => "#00ffff",
+            "magenta" | "m" => "#ff00ff",
+            "yellow" | "y" => "#ffff00",
+            "brown" => "#a52a2a",
+            "pink" => "#ffc0cb",
+            "navy" => "#000080",
+            "teal" => "#008080",
+            "lime" => "#00ff00",
+            "maroon" => "#800000",
+            "olive" => "#808000",
+            "silver" => "#c0c0c0",
+            s if s.starts_with('#') => s,
+            _ => "#000000",
+        };
+        let mut color = Rgba::from_hex(hex).expect("constant hexadecimal color");
+        color.a = alpha;
+        color
+    };
+
+    let dash_pattern = |solid: bool, lw: f64| -> Option<(f64, Vec<f64>)> {
+        if solid {
+            None
+        } else {
+            Some((0.0, vec![3.7 * lw, 1.6 * lw]))
+        }
+    };
+
+    let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+    let (main_l, main_b, main_w, main_h) = (0.12, 0.12, 0.82, 0.78);
+
+    {
+        let ax = figure.add_axes(main_l, main_b, main_w, main_h);
+        ax.set_title(f.text.text.clone());
+        ax.set_xlabel(f.xlabel.as_str()).set_ylabel(f.ylabel.as_str());
+        if f.log { ax.set_yscale_log(10.0); }
+        ax.set_xlim(f.xlim.0, f.xlim.1);
+        ax.set_ylim(f.ylim0.0, f.ylim0.1);
+
+        for &(x0, x1) in &f.spans {
+            let y0 = f.ylim0.0;
+            let y1 = f.ylim0.1;
+            ax.fill_between_with_color(&[x0, x1], &[y0, y0], &[y1, y1], rgba("grey", 0.7));
+            // NOTE(rizzma): fill_between_with_color returns () and no shown zorder setter is available on the filled region; bands are drawn in their existing order without zorder 10.
+        }
+
+        for line_spec in &f.lines {
+            let alpha = line_spec.alpha.unwrap_or(1.0);
+            let lw = line_spec.lw.unwrap_or(1.5);
+            let n = line_spec.x.len().min(line_spec.y.len());
+            let mut start: Option<usize> = None;
+            let mut labelled = false;
+            let mut i = 0;
+            while i < n {
+                if line_spec.x[i].is_finite() && line_spec.y[i].is_finite() {
+                    if start.is_none() { start = Some(i); }
+                } else if let Some(s) = start {
+                    let plot = ax.plot(&line_spec.x[s..i], &line_spec.y[s..i]);
+                    plot.set_color(rgba(&line_spec.color, alpha)).set_linewidth(lw).set_dashes(dash_pattern(line_spec.solid, lw));
+                    if !labelled {
+                        if let Some(label) = &line_spec.label {
+                            plot.set_label(label.as_str());
+                            labelled = true;
+                        }
+                    }
+                    start = None;
+                }
+                i += 1;
+            }
+            if let Some(s) = start {
+                let plot = ax.plot(&line_spec.x[s..n], &line_spec.y[s..n]);
+                plot.set_color(rgba(&line_spec.color, alpha)).set_linewidth(lw).set_dashes(dash_pattern(line_spec.solid, lw));
+                if !labelled {
+                    if let Some(label) = &line_spec.label { plot.set_label(label.as_str()); }
+                }
+            }
+        }
+
+        if f.legend.is_some() {
+            ax.legend_auto();
+        }
+
+        if !f.text.text.is_empty() {
+            ax.set_text_size(f.text.fontsize.unwrap_or(21.0));
+            ax.text(f.text.x, f.text.y, f.text.text.clone());
+        }
+    }
+
+    for inset in &f.insets {
+        let [rx, ry, rw, rh] = inset.rect;
+        let l = main_l + rx * main_w;
+        let b = main_b + ry * main_h;
+        let w = rw * main_w;
+        let h = rh * main_h;
+        {
+            let iax = figure.add_axes(l, b, w, h);
+            iax.set_xlim(inset.xlim.0, inset.xlim.1);
+            iax.set_ylim(inset.ylim.0, inset.ylim.1);
+            if let Some(ylabel) = &inset.ylabel { iax.set_ylabel(ylabel.as_str()); }
+
+            for line_spec in &inset.lines {
+                let alpha = line_spec.alpha.unwrap_or(1.0);
+                let lw = line_spec.lw.unwrap_or(1.5);
+                let n = line_spec.x.len().min(line_spec.y.len());
+                let mut start: Option<usize> = None;
+                let mut labelled = false;
+                let mut i = 0;
+                while i < n {
+                    if line_spec.x[i].is_finite() && line_spec.y[i].is_finite() {
+                        if start.is_none() { start = Some(i); }
+                    } else if let Some(s) = start {
+                        let plot = iax.plot(&line_spec.x[s..i], &line_spec.y[s..i]);
+                        plot.set_color(rgba(&line_spec.color, alpha)).set_linewidth(lw).set_dashes(dash_pattern(line_spec.solid, lw));
+                        if !labelled {
+                            if let Some(label) = &line_spec.label {
+                                plot.set_label(label.as_str());
+                                labelled = true;
+                            }
+                        }
+                        start = None;
+                    }
+                    i += 1;
+                }
+                if let Some(s) = start {
+                    let plot = iax.plot(&line_spec.x[s..n], &line_spec.y[s..n]);
+                    plot.set_color(rgba(&line_spec.color, alpha)).set_linewidth(lw).set_dashes(dash_pattern(line_spec.solid, lw));
+                    if !labelled {
+                        if let Some(label) = &line_spec.label { plot.set_label(label.as_str()); }
+                    }
+                }
+            }
+
+            for text in &inset.texts {
+                iax.set_text_size(text.fontsize.unwrap_or(10.0));
+                iax.text(text.x, text.y, text.text.clone());
+                // NOTE(rizzma): no shown bbox API; label box is omitted.
+            }
+        }
+    }
+
+    figure.to_svg()
 }

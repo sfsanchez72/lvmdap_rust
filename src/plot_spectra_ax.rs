@@ -20,6 +20,9 @@ use kuva::render::layout::Layout;
 use kuva::render::plots::Plot;
 use kuva::render::render::render_multiple;
 
+#[cfg(feature = "rizzma")]
+use rizzma::{core::color::Rgba, figure::LegendLocation, Figure};
+
 /// seaborn 0.13 `color_palette("colorblind")` (10 colours, cycled for more spectra as seaborn does).
 pub const COLORBLIND: [&str; 10] = ["#0173b2", "#de8f05", "#029e73", "#d55e00", "#cc78bc",
                                     "#ca9161", "#fbafe4", "#949494", "#ece133", "#56b4e9"];
@@ -100,7 +103,7 @@ pub fn plot_spectra_ax(wave_list: &[Vec<f64>], spectra_list: &[Vec<f64>], o: &Sp
 }
 
 /// kuva rendering of an [`AxSpec`].
-pub fn render_ax(spec: &AxSpec, x_label: &str, y_label: &str) -> String {
+pub fn render_ax_kuva(spec: &AxSpec, x_label: &str, y_label: &str) -> String {
     let mut plots = Vec::with_capacity(spec.lines.len());
     for l in &spec.lines {
         let pts: Vec<(f64, f64)> = l.x.iter().zip(&l.y).map(|(&w, &f)| (w, f)).collect();
@@ -120,4 +123,54 @@ pub fn render_ax(spec: &AxSpec, x_label: &str, y_label: &str) -> String {
     if let Some((a, b)) = spec.xlim { layout = layout.with_x_axis_min(a).with_x_axis_max(b); }
     if let Some((a, b)) = spec.ylim { layout = layout.with_y_axis_min(a).with_y_axis_max(b); }
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+pub fn render_ax(spec: &AxSpec, x_label: &str, y_label: &str) -> String {
+    crate::plot_dispatch!(render_ax_kuva(spec, x_label, y_label), render_ax_rizzma(spec, x_label, y_label))
+}
+
+/// Rizzma rendering of an [`AxSpec`].
+#[cfg(feature = "rizzma")]
+pub fn render_ax_rizzma(spec: &AxSpec, x_label: &str, y_label: &str) -> String {
+
+    let mut figure = Figure::new(10.0, 6.5);
+    let ax = figure.add_axes(0.11, 0.17, 0.85, 0.75);
+
+    if !spec.title.is_empty() {
+        ax.set_title(spec.title.as_str());
+    }
+    if !x_label.is_empty() {
+        ax.set_xlabel(x_label);
+    }
+    if !y_label.is_empty() {
+        ax.set_ylabel(y_label);
+    }
+    if let Some((a, b)) = spec.xlim {
+        ax.set_xlim(a, b);
+    }
+    if let Some((a, b)) = spec.ylim {
+        ax.set_ylim(a, b);
+    }
+
+    let mut entries: Vec<(Rgba, String)> = Vec::new();
+    for l in &spec.lines {
+        // Match kuva's zip truncation without altering any plotted value.
+        let n = l.x.len().min(l.y.len());
+        let x: Vec<f64> = l.x[..n].to_vec();
+        let y: Vec<f64> = l.y[..n].to_vec();
+        let mut color = Rgba::from_hex(&l.color).expect("constant hexadecimal color");
+        color.a = l.alpha;
+        let line = ax.plot(&x, &y);
+        line.set_color(color).set_linewidth(l.lw);
+        if spec.legend && !l.label.is_empty() {
+            line.set_label(l.label.as_str());
+            entries.push((color, l.label.clone()));
+        }
+    }
+
+    if !entries.is_empty() {
+        ax.legend_at(entries, LegendLocation::UpperLeft);
+    }
+
+    figure.to_svg()
 }

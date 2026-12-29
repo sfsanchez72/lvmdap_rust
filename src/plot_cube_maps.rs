@@ -26,6 +26,8 @@ use kuva::plot::heatmap::Heatmap;
 use kuva::render::layout::Layout;
 use kuva::render::plots::Plot;
 use kuva::render::render::render_multiple;
+#[cfg(feature = "rizzma")]
+use rizzma::{Figure, Mappable};
 
 fn values(p: &Pixels) -> Result<Vec<f64>, String> {
     match p {
@@ -36,7 +38,7 @@ fn values(p: &Pixels) -> Result<Vec<f64>, String> {
 }
 
 /// One `imshow` panel: `None` when the map has no `(v != 0) & isfinite(v)` pixel (the Python skips it).
-pub fn map_svg(map: &Pixels, nx: usize, ny: usize, unit: &str, desc: &str) -> Result<Option<String>, String> {
+pub fn map_svg_kuva(map: &Pixels, nx: usize, ny: usize, unit: &str, desc: &str) -> Result<Option<String>, String> {
     let v = values(map)?;
     if v.len() != nx * ny {
         return Err(format!("ValueError: map of {} pixels for a {ny}x{nx} image", v.len()));
@@ -67,6 +69,69 @@ pub fn map_svg(map: &Pixels, nx: usize, ny: usize, unit: &str, desc: &str) -> Re
     // square pixels (matplotlib imshow's default aspect='equal') and wrapped titles (owner request, 24 Dec 2026)
     let layout = Layout::auto_from_plots(&plots).with_title(title).with_title_wrap(55).with_equal_aspect();
     Ok(Some(SvgBackend.render_scene(&render_multiple(plots, layout))))
+}
+
+pub fn map_svg(map: &Pixels, nx: usize, ny: usize, unit: &str, desc: &str) -> Result<Option<String>, String> {
+    crate::plot_dispatch!(map_svg_kuva(map, nx, ny, unit, desc), map_svg_rizzma(map, nx, ny, unit, desc))
+}
+
+#[cfg(feature = "rizzma")]
+fn wrap_title(text: &str, width: usize) -> String {
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let line = lines.last_mut().expect("at least one line");
+        if line.is_empty() {
+            line.push_str(word);
+        } else if line.chars().count() + 1 + word.chars().count() <= width {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            lines.push(word.to_owned());
+        }
+    }
+    lines.join("\n")
+}
+
+/// Rizzma twin of `map_svg`: one `imshow` panel, `None` when the map has no selected pixel.
+#[cfg(feature = "rizzma")]
+pub fn map_svg_rizzma(map: &Pixels, nx: usize, ny: usize, unit: &str, desc: &str) -> Result<Option<String>, String> {
+    let v = values(map)?;
+    if v.len() != nx * ny {
+        return Err(format!("ValueError: map of {} pixels for a {ny}x{nx} image", v.len()));
+    }
+    let sel: Vec<f64> = v.iter().copied().filter(|x| *x != 0.0 && x.is_finite()).collect();
+    if sel.is_empty() {
+        return Ok(None);
+    }
+    // np.percentile on the selected pixels: on float32 maps NumPy interpolates in float32
+    let (vmin, vmax) = match map {
+        Pixels::F32(_) => {
+            let s32: Vec<f32> = sel.iter().map(|&x| x as f32).collect();
+            let p = np_percentile_linear(&s32, &[2.0, 98.0]).map_err(|e| format!("{e:?}"))?;
+            (p[0], p[1])
+        }
+        _ => {
+            let p = np_percentile_linear(&sel, &[2.0, 98.0]).map_err(|e| format!("{e:?}"))?;
+            (p[0], p[1])
+        }
+    };
+    let rows: Vec<Vec<f64>> = (0..ny)
+        .map(|j| (0..nx).map(|i| { let x = v[j * nx + i]; if x.is_nan() { x } else { x.clamp(vmin, vmax) } }).collect())
+        .collect();
+    // Match kuva's `origin='lower'`: Rizzma's imshow receives rows in reverse row order.
+    let image: Vec<f64> = rows.iter().rev().flatten().copied().collect();
+    // kuva 0.6 never labels a heatmap's colour bar, so the unit (matplotlib's `cb.set_label`) goes in the title
+    let title = if unit.is_empty() { desc.to_string() } else { format!("{desc} [{unit}]") };
+    let title = wrap_title(&title, 55);
+    let mut figure = Figure::new(10.0, 6.5);
+    let ax = figure.add_axes(0.12, 0.12, 0.78, 0.78);
+    ax.set_title(title.as_str());
+    ax.set_xlim(0.0, nx as f64);
+    ax.set_ylim(0.0, ny as f64);
+    ax.imshow(&image, ny, nx).cmap("viridis").vmin(vmin).vmax(vmax);
+    ax.set_aspect_equal();
+    let _ = ax.colorbar(Mappable::Image(0));
+    Ok(Some(figure.to_svg()))
 }
 
 /// `_plot_SSP_maps`: (file stem, SVG) per non-empty map, in the order of `planes`.

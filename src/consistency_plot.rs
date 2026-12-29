@@ -1056,6 +1056,50 @@ fn dash_polyline(
     out
 }
 
+#[cfg(feature = "rizzma")]
+fn rizzma_rgba(color: Color) -> rizzma::core::color::Rgba {
+    let [r, g, b] = rgb_bytes(&color);
+    rizzma::core::color::Rgba {
+        r: r as f64 / 255.0,
+        g: g as f64 / 255.0,
+        b: b as f64 / 255.0,
+        a: 1.0,
+    }
+}
+
+#[cfg(feature = "rizzma")]
+fn rizzma_dash_pattern(style: LineStyle, lw: f64) -> Option<(f64, Vec<f64>)> {
+    match style {
+        LineStyle::Solid => None,
+        LineStyle::Dashed => Some((0.0, vec![3.7 * lw, 1.6 * lw])),
+    }
+}
+
+#[cfg(feature = "rizzma")]
+macro_rules! rizzma_plot_line {
+    ($ax:expr, $points:expr, $style:expr, $color:expr, $width:expr) => {{
+        let points = $points;
+        if points.len() >= 2 {
+            let xs: Vec<f64> = points.iter().map(|p| p.0).collect();
+            let ys: Vec<f64> = points.iter().map(|p| p.1).collect();
+            let style = $style;
+            let width = $width;
+            let line = ($ax)
+                .plot(&xs, &ys)
+                .set_color(rizzma_rgba($color))
+                .set_linewidth(width);
+            line.set_dashes(rizzma_dash_pattern(style, width));
+        }
+    }};
+}
+
+#[cfg(feature = "rizzma")]
+macro_rules! rizzma_plot_styled {
+    ($ax:expr, $points:expr, $style:expr, $color:expr, $width:expr) => {{
+        rizzma_plot_line!($ax, $points, $style, $color, $width);
+    }};
+}
+
 fn push_styled_line(
     plots: &mut Vec<kuva::render::plots::Plot>,
     points: Vec<(f64, f64)>,
@@ -1075,7 +1119,7 @@ fn push_styled_line(
     }
 }
 
-fn render_joint(figure: &ConsistencyFigure) -> String {
+fn render_joint_kuva(figure: &ConsistencyFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::render::layout::Layout;
     use kuva::render::render::render_multiple;
@@ -1149,7 +1193,11 @@ fn render_joint(figure: &ConsistencyFigure) -> String {
     SvgBackend.render_scene(&render_multiple(plots, layout))
 }
 
-fn render_marginal_x(figure: &ConsistencyFigure) -> String {
+fn render_joint(figure: &ConsistencyFigure) -> String {
+    crate::plot_dispatch!(render_joint_kuva(figure), render_joint_rizzma(figure))
+}
+
+fn render_marginal_x_kuva(figure: &ConsistencyFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::render::layout::Layout;
     use kuva::render::render::render_multiple;
@@ -1201,7 +1249,11 @@ fn render_marginal_x(figure: &ConsistencyFigure) -> String {
     SvgBackend.render_scene(&render_multiple(plots, layout))
 }
 
-fn render_marginal_y(figure: &ConsistencyFigure) -> String {
+fn render_marginal_x(figure: &ConsistencyFigure) -> String {
+    crate::plot_dispatch!(render_marginal_x_kuva(figure), render_marginal_x_rizzma(figure))
+}
+
+fn render_marginal_y_kuva(figure: &ConsistencyFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::render::layout::Layout;
     use kuva::render::render::render_multiple;
@@ -1251,6 +1303,10 @@ fn render_marginal_y(figure: &ConsistencyFigure) -> String {
         .with_y_axis_max(figure.y_range.1);
 
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+fn render_marginal_y(figure: &ConsistencyFigure) -> String {
+    crate::plot_dispatch!(render_marginal_y_kuva(figure), render_marginal_y_rizzma(figure))
 }
 
 fn strip_xml_header(svg: &str) -> &str {
@@ -1315,10 +1371,194 @@ fn compose_svg(
 
 /// Renders the numerical figure data with Kuva single-panel calls and composes the explicit
 /// panel geometry into one SVG string.
+pub fn render_consistency_svg_kuva(figure: &ConsistencyFigure) -> String {
+    let joint = render_joint_kuva(figure);
+    let marginal_x = render_marginal_x_kuva(figure);
+    let marginal_y = render_marginal_y_kuva(figure);
+    compose_svg(&figure.geometry, &joint, &marginal_x, &marginal_y)
+}
+
 pub fn render_consistency_svg(figure: &ConsistencyFigure) -> String {
-    let joint = render_joint(figure);
-    let marginal_x = render_marginal_x(figure);
-    let marginal_y = render_marginal_y(figure);
+    crate::plot_dispatch!(render_consistency_svg_kuva(figure), render_consistency_svg_rizzma(figure))
+}
+
+#[cfg(feature = "rizzma")]
+fn render_joint_rizzma(figure: &ConsistencyFigure) -> String {
+    let mut fig = rizzma::Figure::new(7.0, 6.0);
+    let ax = fig.add_axes(0.13, 0.13, 0.84, 0.78);
+
+    let subtitle = format!(
+        "{}: μ={:.2}, σ={:.2}; {}: μ={:.2}, σ={:.2} {}",
+        figure.labels.x,
+        figure.marginal_x.mean,
+        figure.marginal_x.sigma,
+        figure.labels.y,
+        figure.marginal_y.mean,
+        figure.marginal_y.sigma,
+        figure.unit
+    );
+    // NOTE(rizzma): Rizzma 1.14.1 exposes set_title but no subtitle API in the provided signatures; set_title is the closest available rendering.
+    ax.set_title(subtitle)
+        .set_xlabel(figure.labels.x.as_str())
+        .set_ylabel(figure.labels.y.as_str());
+
+    let grid = &figure.joint.grid;
+    let palette = &figure.style.filled_palette;
+    let levels: Vec<f64> = figure
+        .joint
+        .filled_levels
+        .iter()
+        .map(|level| level.threshold)
+        .collect();
+
+    if !palette.is_empty() && !levels.is_empty() && grid.nx > 0 && grid.ny > 0 {
+        // NOTE(rizzma): Rizzma 1.14.1 exposes contourf but no contour-level or custom CSS
+        // colormap API in the provided signatures; keep Kuva's grid normalization and level bins,
+        // approximating the filled palette with imshow plus the closest named colormap.
+        let min = grid.values.iter().copied().fold(f64::INFINITY, f64::min);
+        let norm_span = grid.max_value() - min + f64::EPSILON;
+        let bands: Vec<_> = levels
+            .iter()
+            .map(|threshold| (threshold - min) / norm_span)
+            .collect();
+
+        // Reverse rows for Rizzma's image row order, matching the Kuva-to-Rizzma prototype.
+        let mut image = Vec::with_capacity(grid.nx * grid.ny);
+        for iy in (0..grid.ny).rev() {
+            for ix in 0..grid.nx {
+                let value = grid.value(ix, iy);
+                let t = (value - min) / norm_span;
+                let bin = bands.partition_point(|&boundary| boundary <= t);
+                let scaled = if bin == 0 {
+                    0.0
+                } else {
+                    let palette_idx = (bin - 1).min(palette.len() - 1);
+                    if palette.len() <= 1 {
+                        1.0
+                    } else {
+                        1.0 - palette_idx as f64 / (palette.len() - 1) as f64
+                    }
+                };
+                image.push(scaled);
+            }
+        }
+
+        let x_end = grid.x0 + (grid.nx - 1) as f64 * grid.dx;
+        let y_end = grid.y0 + (grid.ny - 1) as f64 * grid.dy;
+        ax.set_xlim(grid.x0, x_end);
+        ax.set_ylim(grid.y0, y_end);
+        ax.imshow(&image, grid.ny, grid.nx)
+            .cmap("Blues")
+            .vmin(0.0)
+            .vmax(1.0);
+    }
+
+    for guide in &figure.guides {
+        rizzma_plot_styled!(
+            ax,
+            guide.points.as_slice(),
+            guide.style,
+            guide.color,
+            guide.width
+        );
+    }
+
+    for level in &figure.joint.dashed_levels {
+        for polyline in &level.polylines {
+            rizzma_plot_styled!(
+                ax,
+                polyline.as_slice(),
+                LineStyle::Dashed,
+                figure.style.dashed_color,
+                1.5
+            );
+        }
+    }
+
+    ax.set_xlim(figure.x_range.0, figure.x_range.1);
+    ax.set_ylim(figure.y_range.0, figure.y_range.1);
+    fig.to_svg()
+}
+
+#[cfg(feature = "rizzma")]
+fn render_marginal_x_rizzma(figure: &ConsistencyFigure) -> String {
+    let mut fig = rizzma::Figure::new(7.0, 2.0);
+    let ax = fig.add_axes(0.13, 0.28, 0.84, 0.64);
+
+    ax.set_xlabel("").set_ylabel("density");
+    ax.plot(
+        &figure.marginal_x.grid,
+        &figure.marginal_x.density,
+    )
+    .set_color(rizzma_rgba(figure.style.margins_color))
+    .set_linewidth(1.5);
+
+    let max_density = figure
+        .marginal_x
+        .density
+        .iter()
+        .cloned()
+        .fold(0.0_f64, |a, b| a.max(b))
+        .max(1e-12);
+
+    for guide in &figure.marginal_x_guides {
+        let points = [(guide.x, 0.0), (guide.x, max_density)];
+        rizzma_plot_styled!(
+            ax,
+            &points,
+            guide.style,
+            guide.color,
+            guide.width
+        );
+    }
+
+    ax.set_xlim(figure.x_range.0, figure.x_range.1);
+    fig.to_svg()
+}
+
+#[cfg(feature = "rizzma")]
+fn render_marginal_y_rizzma(figure: &ConsistencyFigure) -> String {
+    let mut fig = rizzma::Figure::new(2.0, 7.0);
+    let ax = fig.add_axes(0.36, 0.13, 0.60, 0.82);
+
+    ax.set_xlabel("density").set_ylabel("");
+    ax.plot(
+        &figure.marginal_y.density,
+        &figure.marginal_y.grid,
+    )
+    .set_color(rizzma_rgba(figure.style.margins_color))
+    .set_linewidth(1.5);
+
+    let max_density = figure
+        .marginal_y
+        .density
+        .iter()
+        .cloned()
+        .fold(0.0_f64, |a, b| a.max(b))
+        .max(1e-12);
+
+    for guide in &figure.marginal_y_guides {
+        let points = [(0.0, guide.y), (max_density, guide.y)];
+        rizzma_plot_styled!(
+            ax,
+            &points,
+            guide.style,
+            guide.color,
+            guide.width
+        );
+    }
+
+    ax.set_ylim(figure.y_range.0, figure.y_range.1);
+    fig.to_svg()
+}
+
+/// Renders the numerical figure data with Rizzma single-panel calls and composes the explicit
+/// panel geometry into one SVG string.
+#[cfg(feature = "rizzma")]
+pub fn render_consistency_svg_rizzma(figure: &ConsistencyFigure) -> String {
+    let joint = render_joint_rizzma(figure);
+    let marginal_x = render_marginal_x_rizzma(figure);
+    let marginal_y = render_marginal_y_rizzma(figure);
     compose_svg(&figure.geometry, &joint, &marginal_x, &marginal_y)
 }
 

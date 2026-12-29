@@ -151,7 +151,7 @@ pub fn map_figure(ra: &[f64], dec: &[f64], c: &[f64], line: &str, vmin: f64, vma
 /// kuva SVG of a [`MapFigure`]: one coloured point per visible fibre (the per-point face colours), RA increasing to the
 /// left through the reversed limits.
 #[cfg(feature = "plots")]
-pub fn render(f: &MapFigure) -> String {
+pub fn render_kuva(f: &MapFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::scatter::ScatterPlot;
     use kuva::render::layout::Layout;
@@ -164,6 +164,42 @@ pub fn render(f: &MapFigure) -> String {
         .with_y_label(f.ylabel.clone()).with_x_axis_min(f.xlim.1).with_x_axis_max(f.xlim.0)
         .with_y_axis_min(f.ylim.0).with_y_axis_max(f.ylim.1);
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+pub fn render(f: &MapFigure) -> String {
+    crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
+}
+
+/// Marker diameter in points for a diameter in data (Dec) units, inside the 0.80 x 0.80 axes rectangle that the Rizzma
+/// map figures use. With an equal aspect the box shrinks to the tighter axis, as matplotlib's adjustable box does.
+/// NOTE(rizzma): Rizzma 1.14.1 has only an equal aspect, not `_sky_map_aspect`; at LVM declinations the difference
+/// is below one per cent of the marker size except near the poles.
+#[cfg(feature = "rizzma")]
+fn rizzma_marker_points(diameter: f64, figsize: (f64, f64), xlim: (f64, f64), ylim: (f64, f64), equal: bool) -> f64 {
+    let (w, h) = (0.80 * figsize.0 * 72.0, 0.80 * figsize.1 * 72.0);
+    let (xs, ys) = ((xlim.1 - xlim.0).abs(), (ylim.1 - ylim.0).abs());
+    if !(diameter.is_finite() && xs > 0.0 && ys > 0.0) { return 4.0; }
+    let per_unit = if equal { (w / xs).min(h / ys) } else { h / ys };
+    diameter * per_unit
+}
+
+/// Rizzma SVG of a [`MapFigure`].
+#[cfg(feature = "rizzma")]
+pub fn render_rizzma(f: &MapFigure) -> String {
+    use rizzma::{core::color::Rgba, Figure};
+    let hex = |c: &[f64; 4]| format!("#{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
+    let colors: Vec<Rgba> = f.rgba.iter().map(|c| Rgba::from_hex(hex(c).as_str()).expect("hexadecimal colour")).collect();
+    let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+    let ax = figure.add_axes(0.12, 0.12, 0.80, 0.80);
+    ax.set_title(f.cbar_label.as_str());
+    ax.set_xlabel(f.xlabel.as_str());
+    ax.set_ylabel(f.ylabel.as_str());
+    ax.set_xlim(f.xlim.0, f.xlim.1);
+    ax.set_ylim(f.ylim.0, f.ylim.1);
+    ax.set_aspect_equal();
+    // Binned frames: the marker covers the bin aperture (Python `_map_marker_diameter` with `size_data`).
+    ax.scatter(&f.x, &f.y).set_sizes(vec![rizzma_marker_points(f.diameter, f.figsize, f.xlim, f.ylim, true)]).set_facecolors(colors);
+    figure.to_svg()
 }
 
 /// NumPy `x ** gamma` for a float64 array and a Python float exponent (`fast_scalar_power`: 1, -1, 0, 0.5 and 2 are
@@ -288,7 +324,7 @@ pub struct MapOutcome2 { pub printed: Vec<String>, pub fig: Option<RgbFigure> }
 
 /// kuva SVG of an [`RgbFigure`].
 #[cfg(feature = "plots")]
-pub fn render_rgb(f: &RgbFigure) -> String {
+pub fn render_rgb_kuva(f: &RgbFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::scatter::ScatterPlot;
     use kuva::render::layout::Layout;
@@ -301,6 +337,32 @@ pub fn render_rgb(f: &RgbFigure) -> String {
     let layout = Layout::auto_from_plots(&plots).with_title(title).with_x_label(f.xlabel.clone()).with_y_label(f.ylabel.clone())
         .with_x_axis_min(f.xlim.1).with_x_axis_max(f.xlim.0).with_y_axis_min(f.ylim.0).with_y_axis_max(f.ylim.1);
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+pub fn render_rgb(f: &RgbFigure) -> String {
+    crate::plot_dispatch!(render_rgb_kuva(f), render_rgb_rizzma(f))
+}
+
+/// Rizzma SVG of an [`RgbFigure`].
+#[cfg(feature = "rizzma")]
+pub fn render_rgb_rizzma(f: &RgbFigure) -> String {
+    use rizzma::{core::color::Rgba, Figure};
+    let hex = |c: &[f64; 3]| format!("#{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
+    let colors: Vec<Rgba> = f.colors.iter().map(|c| Rgba::from_hex(hex(c).as_str()).expect("hexadecimal colour")).collect();
+    let title = f.texts.iter().map(|t| t.2.clone()).collect::<Vec<_>>().join(" / ");
+    let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+    let ax = figure.add_axes(0.12, 0.12, 0.80, 0.80);
+    ax.set_title(title.as_str());
+    ax.set_xlabel(f.xlabel.as_str());
+    ax.set_ylabel(f.ylabel.as_str());
+    ax.set_xlim(f.xlim.0, f.xlim.1);
+    ax.set_ylim(f.ylim.0, f.ylim.1);
+    if f.aspect.is_some() {
+        ax.set_aspect_equal();
+    }
+    // Binned frames: the marker covers the bin aperture (Python `_map_marker_diameter` with `size_data`).
+    ax.scatter(&f.x, &f.y).set_sizes(vec![rizzma_marker_points(f.diameter, f.figsize, f.xlim, f.ylim, f.aspect.is_some())]).set_facecolors(colors);
+    figure.to_svg()
 }
 
 /// What `dap_tools.plotty(line_dict, vmin, vmax, title, filename, size=30)` hands to matplotlib.
@@ -356,7 +418,7 @@ pub fn plotty_figure(ra: &[f64], dec: &[f64], line: &[f64], vmin: Option<f64>, v
 
 /// kuva SVG of a [`PlottyFigure`].
 #[cfg(feature = "plots")]
-pub fn render_plotty(f: &PlottyFigure) -> String {
+pub fn render_plotty_kuva(f: &PlottyFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::scatter::ScatterPlot;
     use kuva::render::layout::Layout;
@@ -369,4 +431,27 @@ pub fn render_plotty(f: &PlottyFigure) -> String {
         .with_y_label(f.ylabel.clone()).with_x_axis_min(f.xlim.1).with_x_axis_max(f.xlim.0)
         .with_y_axis_min(f.ylim.0).with_y_axis_max(f.ylim.1);
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+pub fn render_plotty(f: &PlottyFigure) -> String {
+    crate::plot_dispatch!(render_plotty_kuva(f), render_plotty_rizzma(f))
+}
+
+/// Rizzma SVG of a [`PlottyFigure`].
+#[cfg(feature = "rizzma")]
+pub fn render_plotty_rizzma(f: &PlottyFigure) -> String {
+    use rizzma::{core::color::Rgba, Figure};
+    let hex = |c: &[f64; 4]| format!("#{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
+    let colors: Vec<Rgba> = f.rgba.iter().map(|c| Rgba::from_hex(hex(c).as_str()).expect("hexadecimal colour")).collect();
+    let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+    let ax = figure.add_axes(0.12, 0.12, 0.80, 0.80);
+    ax.set_title(f.title.as_str());
+    ax.set_xlabel(f.xlabel.as_str());
+    ax.set_ylabel(f.ylabel.as_str());
+    ax.set_xlim(f.xlim.0, f.xlim.1);
+    ax.set_ylim(f.ylim.0, f.ylim.1);
+    ax.set_aspect_equal();
+    // matplotlib `s` is the marker area in points squared; Rizzma takes the diameter in points.
+    ax.scatter(&f.x, &f.y).set_sizes(vec![f.size.sqrt()]).set_facecolors(colors);
+    figure.to_svg()
 }

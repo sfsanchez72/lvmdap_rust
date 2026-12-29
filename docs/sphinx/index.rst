@@ -20,3 +20,4 @@ measurements.
    :maxdepth: 2
 
    operations
+   kuva_rizzma

@@ -42,6 +42,9 @@ done
 printf '%s\n' "$commit" >"$out/SOURCE_COMMIT"
 printf '%s\n' "$version" >"$out/VERSION"
 cp deploy/install-release.sh "$out/"
+# Production configuration: the 2.1.6 general template with the 3.1.0 renderer key (plot_backend).
+mkdir "$out/share"
+cp deploy/lvm-dap_SN5_general_3.1.0.yaml "$out/share/"
 (
     cd "$out"
     readelf --version-info libexec/* lib/* |
@@ -53,5 +56,5 @@ cp deploy/install-release.sh "$out/"
         printf '%s\n' "$runtime" > PRIVATE_GLIBC
         metadata+=(PRIVATE_GLIBC)
     fi
-    sha256sum "${metadata[@]}" bin/* lib/* libexec/* > SHA256SUMS
+    sha256sum "${metadata[@]}" bin/* lib/* libexec/* share/* > SHA256SUMS
 )

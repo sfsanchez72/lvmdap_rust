@@ -80,7 +80,7 @@ pub fn svg_path(path: &str) -> String {
 /// kuva SVG: the two panels side by side; colour-mapped points take the `Spectral` table colour of
 /// `Normalize(vmin, vmax)` (under/over: the end colours, as matplotlib's default extremes), outlines are black.
 #[cfg(feature = "plots")]
-pub fn render(f: &VelMapFigure) -> String {
+pub fn render_kuva(f: &VelMapFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::scatter::ScatterPlot;
     use kuva::render::layout::Layout;
@@ -116,6 +116,59 @@ pub fn render(f: &VelMapFigure) -> String {
     let strip = |s: &str| s.splitn(2, '>').nth(1).unwrap_or("").trim_end().trim_end_matches("</svg>").to_string();
     format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1250\" height=\"600\"><g>{}</g><g transform=\"translate(625,0)\">{}</g></svg>",
             strip(&a), strip(&b))
+}
+
+#[cfg(feature = "plots")]
+pub fn render(f: &VelMapFigure) -> String {
+    crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
+}
+
+/// Rizzma SVG: the same two panels, Spectral colours and NaN filtering as the kuva renderer.
+#[cfg(feature = "rizzma")]
+pub fn render_rizzma(f: &VelMapFigure) -> String {
+    use rizzma::{core::color::Rgba, Figure};
+
+    let lut = crate::mpl_cmaps::lut("Spectral");
+    let hex = |c: [f64; 4]| format!("#{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
+    let colour = |v: f64, lo: f64, hi: f64| -> String {
+        let Some(lut) = lut else { return "#808080".into() };
+        let t = (v - lo) / (hi - lo);
+        let n = crate::mpl_cmaps::N as f64;
+        let i = if t < 0.0 { 0 } else if t * n >= n { crate::mpl_cmaps::N - 1 } else { (t * n) as usize };
+        hex(lut[i].map(f64::from_bits))
+    };
+
+    let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+    let titles = ["bright stellar fibres", "interpolated"];
+    for (index, scatters) in f.panels.iter().enumerate() {
+        let (left, bottom, width, height) = (0.08 + 0.47 * index as f64, 0.17, 0.40, 0.68);
+        let ax = figure.add_axes(left, bottom, width, height);
+        ax.set_title(titles[index]);
+        for s in scatters {
+            let keep: Vec<usize> = (0..s.x.len()).filter(|&i| s.x[i].is_finite() && s.y[i].is_finite()
+                && s.c.as_ref().map(|c| c[i].is_finite()).unwrap_or(true)).collect();
+            let x: Vec<f64> = keep.iter().map(|&i| s.x[i]).collect();
+            let y: Vec<f64> = keep.iter().map(|&i| s.y[i]).collect();
+            if x.is_empty() {
+                continue;
+            }
+            match &s.c {
+                Some(c) => {
+                    let colors: Vec<Rgba> = keep.iter().map(|&i| {
+                        let h = colour(c[i], s.vmin.unwrap_or(0.0), s.vmax.unwrap_or(1.0));
+                        Rgba::from_hex(&h).expect("constant hexadecimal color")
+                    }).collect();
+                    ax.scatter(&x, &y).set_sizes(vec![6.0]).set_facecolors(colors);
+                }
+                None => {
+                    ax.scatter(&x, &y).set_sizes(vec![1.0])
+                        .set_facecolors(vec![Rgba::from_hex("#000000").expect("constant hexadecimal color")]);
+                }
+            }
+        }
+    }
+
+    figure.to_svg()
 }
 
 #[cfg(test)]

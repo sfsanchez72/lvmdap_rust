@@ -40,6 +40,17 @@ Scientific parity on a node requires a paired replay of the same input
 through Python and Rust under the comparison criteria. Such a replay
 runs only on a node that passes the production-aware admission check.
 
+Figure renderer
+---------------
+
+From 3.1.0 the release carries both figure renderers. The config YAML key
+``plot_backend`` chooses one: ``rizzma`` (the default, also when the key
+is absent) or ``kuva``. The release bundle includes the production
+configuration ``share/lvm-dap_SN5_general_3.1.0.yaml``, which is the 2.1.6
+general template with ``plot_backend: rizzma``. Pass it with ``--yaml``,
+or a copy with ``plot_backend: kuva`` to draw with Kuva. The fitted
+products do not depend on the renderer.
+
 Production Slurm jobs have priority. Rust validation uses at most two
 CPUs and measured memory limits. The the Slurm controller planners generate separate
 binned and unbinned pilot commands and preserve the Python launchers.

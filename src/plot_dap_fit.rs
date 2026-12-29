@@ -393,12 +393,40 @@ fn embed_panel(
     )
 }
 
+#[cfg(feature = "rizzma")]
+fn rizzma_rgba(color: &str) -> rizzma::core::color::Rgba {
+    use rizzma::core::color::Rgba;
+
+    let hex = match color {
+        "red" => "#ff0000",
+        "black" => "#000000",
+        "white" => "#ffffff",
+        "blue" => "#0000ff",
+        "green" => "#008000",
+        "yellow" => "#ffff00",
+        "cyan" => "#00ffff",
+        "magenta" => "#ff00ff",
+        "orange" => "#ffa500",
+        "purple" => "#800080",
+        "gray" | "grey" => "#808080",
+        other => other,
+    };
+    Rgba::from_hex(hex).expect("valid hexadecimal color")
+}
+
+#[cfg(feature = "rizzma")]
+fn rizzma_rgba_alpha(color: &str, alpha: f64) -> rizzma::core::color::Rgba {
+    let mut rgba = rizzma_rgba(color);
+    rgba.a = alpha;
+    rgba
+}
+
 /// Reproduces `plot_dap_fit(...)`.
 ///
 /// Returns the complete SVG document. Original Python returned
 /// `(fig, ax0, axs)`; kuva 0.6 has no mutable artist/axes handles, so the SVG
 /// string is the closest equivalent.
-pub fn plot_dap_fit(
+pub fn plot_dap_fit_kuva(
     spec_hdu: &ImageHDU,
     weights: &[f64],
     stellar_param: &[ImageHDU],
@@ -757,6 +785,445 @@ pub fn plot_dap_fit(
                 }
 
                 let svg = SvgBackend.render_scene(&render_multiple(plots, layout));
+                embedded.push(embed_panel(
+                    &svg,
+                    &format!("p{panel_index}"),
+                    cell_x,
+                    cell_y,
+                    matrix_cell_w,
+                    matrix_cell_h,
+                ));
+                panel_index += 1;
+            }
+        }
+    }
+
+    let body = embedded.join("\n");
+    Ok(format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{FIG_W:.0}\" height=\"{FIG_H:.0}\" \
+         viewBox=\"0 0 {FIG_W:.0} {FIG_H:.0}\">\n\
+         <rect x=\"0\" y=\"0\" width=\"{FIG_W:.0}\" height=\"{FIG_H:.0}\" fill=\"white\"/>\n\
+         {body}\n\
+         </svg>"
+    ))
+}
+
+pub fn plot_dap_fit(
+    spec_hdu: &ImageHDU,
+    weights: &[f64],
+    stellar_param: &[ImageHDU],
+    labels: &HashMap<String, String>,
+    cmap: ColorMap,
+    color: &str,
+    true_param: Option<&[f64]>,
+    rss_voxel: Option<usize>,
+) -> Result<String, String> {
+    crate::plot_dispatch!(plot_dap_fit_kuva(spec_hdu, weights, stellar_param, labels, cmap, color, true_param, rss_voxel), plot_dap_fit_rizzma(spec_hdu, weights, stellar_param, labels, cmap, color, true_param, rss_voxel))
+}
+
+/// Rizzma twin of `plot_dap_fit`.
+#[cfg(feature = "rizzma")]
+pub fn plot_dap_fit_rizzma(
+    spec_hdu: &ImageHDU,
+    weights: &[f64],
+    stellar_param: &[ImageHDU],
+    labels: &HashMap<String, String>,
+    cmap: kuva::plot::colormap::ColorMap,
+    color: &str,
+    true_param: Option<&[f64]>,
+    rss_voxel: Option<usize>,
+) -> Result<String, String> {
+    use rizzma::{axis::ticker::FuncFormatter, Figure};
+
+    // NOTE(rizzma): Rizzma exposes colormaps by name, but the available API
+    // does not map Kuva's `ColorMap` type to a Rizzma colormap name.
+    let _ = cmap;
+
+    let npars = labels.len();
+    if npars < 2 || npars >= GRID_N {
+        return Err(format!(
+            "plot_dap_fit requires 2 <= npars < {GRID_N}, got {npars}"
+        ));
+    }
+    if stellar_param.is_empty() {
+        return Err("stellar_param is empty".to_string());
+    }
+    if true_param.is_some_and(|params| params.len() < npars) {
+        return Err("true_param is shorter than the parameter labels".to_string());
+    }
+
+    // ---------------------------------------------------------------------
+    // Spectral panel
+    // ---------------------------------------------------------------------
+    let wavelength = get_wave_from_header(&spec_hdu.header)?;
+    let observed = spectral_row(&spec_hdu.data, 0, rss_voxel)?;
+    let model = spectral_row(&spec_hdu.data, 2, rss_voxel)?;
+
+    if wavelength.len() != observed.len() || wavelength.len() != model.len() {
+        return Err(format!(
+            "wavelength/spectrum length mismatch: {}, {}, {}",
+            wavelength.len(),
+            observed.len(),
+            model.len()
+        ));
+    }
+
+    let x_range = autoscale_range(wavelength.iter().copied());
+    let y_range = autoscale_range(observed.iter().chain(model.iter()).copied());
+
+    let left_cols = GRID_N - npars;
+    let left_w = FIG_W * (left_cols as f64) / (GRID_N as f64);
+
+    let mut embedded = Vec::new();
+    let mut panel_index = 0usize;
+
+    {
+        let panel_w = left_w;
+        let panel_h = FIG_H;
+        let margin_l = 70.0_f64;
+        let margin_b = 55.0_f64;
+        let margin_r = 20.0_f64;
+        let margin_t = 20.0_f64;
+
+        let mut figure = Figure::new(panel_w / 100.0, panel_h / 100.0);
+        let ax = figure.add_axes(
+            margin_l / panel_w,
+            margin_b / panel_h,
+            (panel_w - margin_l - margin_r) / panel_w,
+            (panel_h - margin_b - margin_t) / panel_h,
+        );
+        ax.set_title("").set_xlabel("λ (Å)").set_ylabel("f_λ");
+
+        let (x0, x1) = x_range.unwrap_or((0.0, 1.0));
+        let (y0, y1) = y_range.unwrap_or((0.0, 1.0));
+        ax.set_xlim(x0, x1);
+        ax.set_ylim(y0, y1);
+
+        let (sx, sy): (Vec<f64>, Vec<f64>) =
+            step_pre_data(&wavelength, &observed).into_iter().unzip();
+        ax.plot(&sx, &sy)
+            .set_color(rizzma_rgba("#ff0000"))
+            .set_linewidth(1.0);
+
+        let (sx, sy): (Vec<f64>, Vec<f64>) =
+            step_pre_data(&wavelength, &model).into_iter().unzip();
+        ax.plot(&sx, &sy)
+            .set_color(rizzma_rgba(color))
+            .set_linewidth(1.0);
+
+        let svg = figure.to_svg();
+        embedded.push(embed_panel(
+            &svg,
+            &format!("p{panel_index}"),
+            0.0,
+            0.0,
+            left_w,
+            FIG_H,
+        ));
+        panel_index += 1;
+    }
+
+    // ---------------------------------------------------------------------
+    // Stellar-parameter triangle
+    // ---------------------------------------------------------------------
+    let nproj = stellar_param.len().saturating_sub(1);
+
+    let mut pairs = Vec::new();
+    for i in 0..npars {
+        for j in (i + 1)..npars {
+            pairs.push((i, j));
+        }
+    }
+
+    let mut diags: Vec<Option<DiagData>> = (0..npars).map(|_| None).collect();
+    let mut heat: Vec<Option<HeatCell>> = (0..npars * npars).map(|_| None).collect();
+    let mut column_ranges = vec![None; npars];
+
+    for ((i, j), ihdu) in pairs.into_iter().zip(1..=nproj) {
+        let coeffs: &[f64] = if let Some(voxel) = rss_voxel {
+            let ncluster = stellar_param[0]
+                .header
+                .get_i64("NCLUSTER")
+                .and_then(|n| usize::try_from(n).ok())
+                .ok_or_else(|| "stellar_param[0] header has invalid NCLUSTER".to_string())?;
+            let a = ncluster
+                .checked_mul(voxel)
+                .ok_or_else(|| "rss_voxel * NCLUSTER overflow".to_string())?;
+            let b = a
+                .checked_add(ncluster)
+                .ok_or_else(|| "rss_voxel * NCLUSTER overflow".to_string())?;
+            weights.get(a..b).ok_or_else(|| {
+                format!(
+                    "weights slice [{a}:{b}] is outside weights (len {})",
+                    weights.len()
+                )
+            })?
+        } else {
+            weights
+        };
+
+        let (wpdf, x_scale, y_scale) = weighted_pdf(stellar_param, ihdu, coeffs)?;
+
+        let hdr = &stellar_param[ihdu].header;
+        let cdelt1 = hdr
+            .get_f64("CDELT1")
+            .ok_or_else(|| format!("stellar_param[{ihdu}] is missing CDELT1"))?;
+        let cdelt2 = hdr
+            .get_f64("CDELT2")
+            .ok_or_else(|| format!("stellar_param[{ihdu}] is missing CDELT2"))?;
+        let x_name = hdr
+            .get_str("CTYPE1")
+            .ok_or_else(|| format!("stellar_param[{ihdu}] is missing CTYPE1"))?
+            .to_string();
+        let y_name = hdr
+            .get_str("CTYPE2")
+            .ok_or_else(|| format!("stellar_param[{ihdu}] is missing CTYPE2"))?
+            .to_string();
+
+        // Present in the Python routine; intentionally unused there as well.
+        let _mask_x: Vec<bool> = (0..x_scale.len())
+            .map(|x| {
+                (0..wpdf.len()).any(|y| {
+                    let v = wpdf.get(y).and_then(|r| r.get(x)).copied().unwrap_or(0.0);
+                    !(v.abs() <= 1e-8)
+                })
+            })
+            .collect();
+        let _mask_y: Vec<bool> = (0..y_scale.len())
+            .map(|y| {
+                wpdf.get(y)
+                    .map(|r| r.iter().any(|v| !(v.abs() <= 1e-8)))
+                    .unwrap_or(false)
+            })
+            .collect();
+
+        if diags[i].is_none() {
+            let tv = true_param.and_then(|p| p.get(i).copied());
+            diags[i] = Some(diag_from_x(&wpdf, &x_scale, cdelt2, tv));
+        }
+
+        if diags[j].is_none() {
+            let tv = true_param.and_then(|p| p.get(j).copied());
+            diags[j] = Some(diag_from_y(&wpdf, &y_scale, cdelt1, tv));
+        }
+
+        column_ranges[i] = min_max(&x_scale);
+        heat[j * npars + i] = Some(HeatCell {
+            wpdf,
+            x_scale,
+            y_scale,
+            x_key: x_name,
+            y_key: y_name,
+        });
+    }
+
+    let matrix_cell_w = FIG_W / (GRID_N as f64);
+    let matrix_cell_h = FIG_H / (npars as f64);
+
+    for row in 0..npars {
+        for col in 0..npars {
+            if col > row {
+                continue;
+            }
+
+            let cell_x = left_w + (col as f64) * matrix_cell_w;
+            let cell_y = (row as f64) * matrix_cell_h;
+
+            if row == col {
+                let Some(diag) = diags[row].as_ref() else {
+                    continue;
+                };
+
+                let (y0, y1) = autoscale_range(diag.pdf_norm.iter().copied())
+                    .unwrap_or((-0.05, 1.05));
+                let x_inverted = col < 2;
+                let x_sign = if x_inverted { -1.0 } else { 1.0 };
+                let xr = column_ranges[col].or_else(|| {
+                    autoscale_range(diag.scale.iter().copied().chain([
+                        diag.mean, diag.p16, diag.p84,
+                    ]).chain(diag.true_value))
+                }).unwrap_or((0.0, 1.0));
+                let xr = display_range(xr, x_inverted);
+
+                let pdf_x: Vec<f64> = diag.scale.iter().map(|x| x * x_sign).collect();
+
+                let panel_w = matrix_cell_w;
+                let panel_h = matrix_cell_h;
+                let margin_l = 5.0_f64;
+                let margin_b = 25.0_f64;
+                let margin_r = 5.0_f64;
+                let margin_t = 5.0_f64;
+
+                let mut figure = Figure::new(panel_w / 100.0, panel_h / 100.0);
+                let ax = figure.add_axes(
+                    margin_l / panel_w,
+                    margin_b / panel_h,
+                    (panel_w - margin_l - margin_r) / panel_w,
+                    (panel_h - margin_b - margin_t) / panel_h,
+                );
+                ax.set_title("").set_xlabel("").set_ylabel("");
+                ax.set_xlim(xr.0, xr.1);
+                ax.set_ylim(y0, y1);
+
+                if x_inverted {
+                    let inverted = || {
+                        Box::new(FuncFormatter::from_fn(|v, _| {
+                            let shown = if v == 0.0 { 0.0 } else { -v };
+                            format!("{shown}")
+                        }))
+                    };
+                    ax.xaxis_mut().set_formatter(inverted());
+                }
+
+                // Clearing the tick locations suppresses the y ticks.
+                ax.set_yticks(&[]);
+
+                let (p16, p84) = (diag.p16 * x_sign, diag.p84 * x_sign);
+                if p16.is_finite() && p84.is_finite() {
+                    let xmin = p16.min(p84);
+                    let xmax = p16.max(p84);
+                    ax.fill_between_with_color(
+                        &[xmin, xmax],
+                        &[y0, y0],
+                        &[y1, y1],
+                        rizzma_rgba_alpha(color, 0.5),
+                    );
+                }
+
+                ax.plot(&pdf_x, &diag.pdf_norm)
+                    .set_color(rizzma_rgba(color))
+                    .set_linewidth(1.5);
+
+                if diag.mean.is_finite() {
+                    let mean = diag.mean * x_sign;
+                    ax.plot(&[mean, mean], &[y0, y1])
+                        .set_color(rizzma_rgba(color))
+                        .set_linewidth(1.5);
+                }
+                if let Some(t) = diag.true_value {
+                    let t = t * x_sign;
+                    ax.plot(&[t, t], &[y0, y1])
+                        .set_color(rizzma_rgba("#ff0000"))
+                        .set_linewidth(1.5);
+                }
+
+                let svg = figure.to_svg();
+                embedded.push(embed_panel(
+                    &svg,
+                    &format!("p{panel_index}"),
+                    cell_x,
+                    cell_y,
+                    matrix_cell_w,
+                    matrix_cell_h,
+                ));
+                panel_index += 1;
+            } else if row > col {
+                let Some(cell) = heat[row * npars + col].as_ref() else {
+                    continue;
+                };
+
+                let x_base = column_ranges[col].unwrap_or((0.0, 1.0));
+                let y_base = min_max(&cell.y_scale).unwrap_or((0.0, 1.0));
+                let x_inverted = col < 2;
+                let y_inverted = row == 1 && col == 0;
+                let x_sign = if x_inverted { -1.0 } else { 1.0 };
+                let y_sign = if y_inverted { -1.0 } else { 1.0 };
+                let xr = display_range(x_base, x_inverted);
+                let yr = display_range(y_base, y_inverted);
+
+                let mut heat_data = cell.wpdf.clone();
+                if cell.y_scale[0] * y_sign > cell.y_scale[cell.y_scale.len() - 1] * y_sign {
+                    heat_data.reverse();
+                }
+                if cell.x_scale[0] * x_sign > cell.x_scale[cell.x_scale.len() - 1] * x_sign {
+                    for row in &mut heat_data {
+                        row.reverse();
+                    }
+                }
+
+                let x_edges = display_range(mesh_edges(&cell.x_scale), x_inverted);
+                let y_edges = display_range(mesh_edges(&cell.y_scale), y_inverted);
+
+                let x_label = if row == npars - 1 {
+                    label_for(labels, &cell.x_key)?
+                } else {
+                    String::new()
+                };
+
+                let y_label = if col == 0 {
+                    label_for(labels, &cell.y_key)?
+                } else {
+                    String::new()
+                };
+
+                let panel_w = matrix_cell_w;
+                let panel_h = matrix_cell_h;
+                let margin_l = if col == 0 { 55.0_f64 } else { 5.0_f64 };
+                let margin_b = if x_label.is_empty() { 25.0_f64 } else { 55.0_f64 };
+                let margin_r = 5.0_f64;
+                let margin_t = 5.0_f64;
+
+                let mut figure = Figure::new(panel_w / 100.0, panel_h / 100.0);
+                let ax = figure.add_axes(
+                    margin_l / panel_w,
+                    margin_b / panel_h,
+                    (panel_w - margin_l - margin_r) / panel_w,
+                    (panel_h - margin_b - margin_t) / panel_h,
+                );
+                ax.set_title("").set_xlabel(x_label).set_ylabel(y_label);
+
+                // The Kuva heatmap uses mesh-edge extents and then clips to
+                // the shared physical axis limits.
+                ax.set_xlim(x_edges.0, x_edges.1);
+                ax.set_ylim(y_edges.0, y_edges.1);
+
+                let values: Vec<f64> = heat_data.iter().rev().flatten().copied().collect();
+                // NOTE(rizzma): No mapping from Kuva's `ColorMap` to a
+                // Rizzma colormap name is available in the provided API.
+                ax.imshow(&values, heat_data.len(), heat_data[0].len())
+                    .cmap("viridis");
+
+                ax.set_xlim(xr.0, xr.1);
+                ax.set_ylim(yr.0, yr.1);
+
+                if x_inverted {
+                    let inverted = || {
+                        Box::new(FuncFormatter::from_fn(|v, _| {
+                            let shown = if v == 0.0 { 0.0 } else { -v };
+                            format!("{shown}")
+                        }))
+                    };
+                    ax.xaxis_mut().set_formatter(inverted());
+                }
+                if y_inverted {
+                    let inverted = || {
+                        Box::new(FuncFormatter::from_fn(|v, _| {
+                            let shown = if v == 0.0 { 0.0 } else { -v };
+                            format!("{shown}")
+                        }))
+                    };
+                    ax.yaxis_mut().set_formatter(inverted());
+                }
+
+                if col != 0 {
+                    // Clearing the tick locations suppresses the y ticks.
+                    ax.set_yticks(&[]);
+                }
+
+                if let Some(tp) = true_param {
+                    if let Some(&ty) = tp.get(row) {
+                        ax.plot(&[xr.0, xr.1], &[ty * y_sign, ty * y_sign])
+                            .set_color(rizzma_rgba("#ff0000"))
+                            .set_linewidth(1.5);
+                    }
+                    if let Some(&tx) = tp.get(col) {
+                        ax.plot(&[tx * x_sign, tx * x_sign], &[yr.0, yr.1])
+                            .set_color(rizzma_rgba("#ff0000"))
+                            .set_linewidth(1.5);
+                    }
+                }
+
+                let svg = figure.to_svg();
                 embedded.push(embed_panel(
                     &svg,
                     &format!("p{panel_index}"),

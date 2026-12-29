@@ -1,6 +1,6 @@
 [package]
 name = "lvmdap-rs"
-version = "3.0.3"
+version = "3.1.0"
 edition = "2021"
 license = "MIT"
 default-run = "lvmdap-rs"
@@ -11,6 +11,9 @@ openblas64 = []
 # Owner decision (24 Dec 2026): figures of the main core scripts and the Python vs Rust comparison plots use kuva.
 # Optional, SVG backend only (no default features), so the scientific library build is unchanged.
 plots = ["dep:kuva"]
+# 3.1.0: the Rizzma renderer, built together with Kuva; the config YAML key plot_backend (rizzma by default, or kuva)
+# chooses one at run time. Production build: --features "openblas64 tap qhull wcs plots rizzma".
+rizzma = ["dep:rizzma", "plots"]
 # Owner request (25 Dec 2026): the live Gaia DR4 TAP query of gaia_live.tap (ureq with rustls). Part of the production build: cargo build --release --features "openblas64 tap qhull".
 tap = ["dep:ureq"]
 # Owner decision (25 Dec 2026): scipy.spatial.Delaunay through the vendored Qhull 8.0.2 (src/qhull.rs, build.rs).
@@ -30,6 +33,7 @@ nalgebra = {version="0.33", default-features=false, features=["std"]}
 serde_yaml = "0.9"
 serde = "1"
 kuva = {version="0.6.0", optional=true, default-features=false}
+rizzma = { version = "=1.14.1", optional = true, default-features = false }
 ureq = {version="2", optional=true, default-features=false, features=["tls"]}
 fits-well = {version="=0.5.0", optional=true, default-features=false}
 libc = {version="0.2", optional=true}

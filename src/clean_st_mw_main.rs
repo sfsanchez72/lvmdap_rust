@@ -167,6 +167,7 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     let catalog_cache = pathify(&p.values[1].as_ref().unwrap()[0]);
     let text = std::fs::read_to_string(&config_yaml).map_err(|e| format!("FileNotFoundError: {e}"))?;
     let mut yaml_config = match crate::pyyaml_load::safe_load_str(&text)? { PyVal::Dict(d) => d, _ => return Err("Unsupported: config YAML is not a mapping".into()) };
+    crate::plot_backend::select_from(dict_get(&yaml_config, "plot_backend"))?;
 
     // with fits.open(args.dap_file) as hdus
     let raw = read_hdus_raw(&dap_file).map_err(fe)?;

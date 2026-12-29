@@ -265,7 +265,7 @@ pub fn spec_figure(a: &PlotSpecArgs) -> Result<SpecFigure, String> {
 
 /// kuva SVG of the main panel of a [`SpecFigure`] (insets and the lower panel are part of the spec, not drawn).
 #[cfg(feature = "plots")]
-pub fn render(f: &SpecFigure) -> String {
+pub fn render_kuva(f: &SpecFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::line::LinePlot;
     use kuva::render::layout::Layout;
@@ -281,4 +281,195 @@ pub fn render(f: &SpecFigure) -> String {
         .with_y_label(f.ylabel.clone()).with_x_axis_min(f.xlim.0).with_x_axis_max(f.xlim.1)
         .with_y_axis_min(f.ylim0.0).with_y_axis_max(f.ylim0.1);
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+#[cfg(feature = "plots")]
+pub fn render(f: &SpecFigure) -> String {
+    crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
+}
+
+#[cfg(feature = "rizzma")]
+fn rizzma_color(name: &str, alpha: Option<f64>) -> rizzma::core::color::Rgba {
+    use rizzma::core::color::Rgba;
+    let mut color = if name.starts_with('#') {
+        Rgba::from_hex(name).expect("valid hexadecimal color")
+    } else {
+        let hex = match name.to_ascii_lowercase().as_str() {
+            "black" => "#000000",
+            "white" => "#ffffff",
+            "red" => "#ff0000",
+            "blue" => "#0000ff",
+            "deepskyblue" => "#00bfff",
+            "gold" => "#ffd700",
+            "forestgreen" => "#228b22",
+            "darkorange" => "#ff8c00",
+            "grey" | "gray" => "#808080",
+            "green" => "#008000",
+            "orange" => "#ffa500",
+            "purple" => "#800080",
+            "brown" => "#a52a2a",
+            "pink" => "#ffc0cb",
+            "cyan" => "#00ffff",
+            "magenta" => "#ff00ff",
+            "yellow" => "#ffff00",
+            "steelblue" => "#4682b4",
+            "crimson" => "#dc143c",
+            _ => {
+                // NOTE(rizzma): CSS colour-name parsing is not exposed by the listed Rgba API;
+                // unknown names fall back to black.
+                "#000000"
+            }
+        };
+        Rgba::from_hex(hex).expect("constant hexadecimal color")
+    };
+    color.a = alpha.unwrap_or(1.0);
+    color
+}
+
+#[cfg(feature = "rizzma")]
+fn rizzma_dashes(solid: bool, lw: f64) -> Option<(f64, Vec<f64>)> {
+    if solid {
+        None
+    } else {
+        // matplotlib dashed "--", scaled by line width.
+        Some((0.0, vec![3.7 * lw, 1.6 * lw]))
+    }
+}
+
+/// Rizzma SVG of a [`SpecFigure`], preserving the stacked panels, insets, spans and masked gaps.
+#[cfg(feature = "rizzma")]
+pub fn render_rizzma(f: &SpecFigure) -> String {
+    use rizzma::{Figure, LegendLocation};
+
+    // GridSpec: 5 rows, ax0 rows 0-3 and ax1 row 4; left/right 0.075/0.97, bottom/top 0.15/0.9, hspace 0.
+    const AX0_L: f64 = 0.075;
+    const AX0_B: f64 = 0.30;
+    const AX0_W: f64 = 0.895;
+    const AX0_H: f64 = 0.60;
+    const AX1_L: f64 = 0.075;
+    const AX1_B: f64 = 0.15;
+    const AX1_W: f64 = 0.895;
+    const AX1_H: f64 = 0.15;
+
+    let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+
+    {
+        let ax = figure.add_axes(AX0_L, AX0_B, AX0_W, AX0_H);
+        ax.set_xlim(f.xlim.0, f.xlim.1);
+        ax.set_ylim(f.ylim0.0, f.ylim0.1);
+        ax.set_ylabel(f.ylabel.clone());
+        ax.set_title(f.ax0_text.text.clone());
+        if f.log {
+            ax.set_yscale_log(10.0);
+        }
+        // NOTE(rizzma): set_minor_locator requires a Box<dyn Locator>, but no Locator constructor
+        // is among the listed signatures; minor ticks at 100 are omitted.
+
+        for l in &f.ax0_lines {
+            let lw = l.lw.unwrap_or(1.5);
+            let plotted = ax.plot(&l.x, &l.y);
+            plotted
+                .set_color(rizzma_color(&l.color, l.alpha))
+                .set_linewidth(lw);
+            plotted.set_dashes(rizzma_dashes(l.solid, lw));
+            if let Some(label) = &l.label {
+                plotted.set_label(label.as_str());
+            }
+            // NaN entries are left in place so the renderer breaks the line at masked gaps.
+        }
+
+        for inset in &f.insets {
+            let (x0, x1) = inset.xlim;
+            let (y0, y1) = inset.ylim;
+            let xs = [x0, x1, x1, x0, x0];
+            let ys = [y0, y0, y1, y1, y0];
+            let edge = ax.plot(&xs, &ys);
+            edge.set_color(rizzma_color(&inset.zoom_edge.0, Some(inset.zoom_edge.1)));
+            edge.set_linewidth(1.0);
+        }
+
+        if let Some(labels) = &f.legend {
+            let mut entries = Vec::new();
+            let mut labelled = f.ax0_lines.iter().filter(|l| l.label.is_some());
+            for text in labels {
+                if let Some(l) = labelled.next() {
+                    entries.push((rizzma_color(&l.color, l.alpha), text.clone()));
+                }
+            }
+            if !entries.is_empty() {
+                // NOTE(rizzma): legend_at supports only a corner LegendLocation and does not
+                // expose the custom loc/frameon/handlelength/ncol/columnspacing/size options;
+                // UpperLeft is the closest available location.
+                ax.legend_at(entries, LegendLocation::UpperLeft);
+            }
+        }
+    }
+
+    {
+        let ax = figure.add_axes(AX1_L, AX1_B, AX1_W, AX1_H);
+        ax.set_xlim(f.xlim.0, f.xlim.1);
+        ax.set_ylim(f.ylim1.0, f.ylim1.1);
+        ax.set_xlabel(f.xlabel.clone());
+
+        for &(x0, x1) in &f.ax1_spans {
+            // NOTE(rizzma): fill_between_with_color supplies the grey alpha-0.3 span, but the
+            // unit-returning fill call exposes no zorder setter; zorder 10 is omitted.
+            ax.fill_between_with_color(
+                &[x0, x1],
+                &[f.ylim1.0, f.ylim1.0],
+                &[f.ylim1.1, f.ylim1.1],
+                rizzma_color("grey", Some(0.3)),
+            );
+        }
+
+        for l in &f.ax1_lines {
+            let lw = l.lw.unwrap_or(1.5);
+            let plotted = ax.plot(&l.x, &l.y);
+            plotted
+                .set_color(rizzma_color(&l.color, l.alpha))
+                .set_linewidth(lw);
+            plotted.set_dashes(rizzma_dashes(l.solid, lw));
+            if let Some(label) = &l.label {
+                plotted.set_label(label.as_str());
+            }
+        }
+    }
+
+    for inset in &f.insets {
+        let left = AX0_L + inset.rect[0] * AX0_W;
+        let bottom = AX0_B + inset.rect[1] * AX0_H;
+        let width = inset.rect[2] * AX0_W;
+        let height = inset.rect[3] * AX0_H;
+        let ax = figure.add_axes(left, bottom, width, height);
+        ax.set_xlim(inset.xlim.0, inset.xlim.1);
+        ax.set_ylim(inset.ylim.0, inset.ylim.1);
+        // Closest shown call to yticklabels=[].
+        ax.set_yticks(&[]);
+
+        for l in &inset.lines {
+            let lw = l.lw.unwrap_or(1.5);
+            let plotted = ax.plot(&l.x, &l.y);
+            plotted
+                .set_color(rizzma_color(&l.color, l.alpha))
+                .set_linewidth(lw);
+            plotted.set_dashes(rizzma_dashes(l.solid, lw));
+            if let Some(label) = &l.label {
+                plotted.set_label(label.as_str());
+            }
+        }
+
+        for t in &inset.texts {
+            if let Some(color) = &t.color {
+                ax.text_with_color(t.x, t.y, t.text.clone(), rizzma_color(color, None));
+                // NOTE(rizzma): text_with_color returns &mut Axes, so the listed API offers no
+                // set_size call for the text; fontsize is omitted in the coloured branch.
+                let _ = t.fontsize;
+            } else {
+                ax.set_text_size(t.fontsize.unwrap_or(10.0));
+                ax.text(t.x, t.y, t.text.clone());
+            }
+        }
+    }
+
+    figure.to_svg()
 }

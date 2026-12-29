@@ -179,7 +179,7 @@ fn css(c: &Color, alpha: Option<f64>) -> String {
 /// kuva SVGs of a [`PdfFigure`]: the main panel (Greys image over the extent, line and filled contours at the
 /// cell centres of `origin='lower'`, axis labels), then the `pXhist` and `pYhist` marginal panels when present.
 #[cfg(feature = "plots")]
-pub fn render(f: &PdfFigure) -> Vec<String> {
+pub fn render_kuva(f: &PdfFigure) -> Vec<String> {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::colormap::ColorMap;
     use kuva::plot::contour::ContourPlot;
@@ -218,6 +218,274 @@ pub fn render(f: &PdfFigure) -> Vec<String> {
         let plots = vec![Plot::Line(LinePlot::new().with_data(pts).with_color(color.clone()))];
         let layout = Layout::auto_from_plots(&plots).with_x_axis_min(p.xlim.0).with_x_axis_max(p.xlim.1).with_y_axis_min(p.ylim.0).with_y_axis_max(p.ylim.1);
         out.push(SvgBackend.render_scene(&render_multiple(plots, layout)));
+    }
+    out
+}
+
+#[cfg(feature = "plots")]
+pub fn render(f: &PdfFigure) -> Vec<String> {
+    crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
+}
+
+#[cfg(feature = "rizzma")]
+fn finite_minmax(v: &[f64]) -> Option<(f64, f64)> {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    let mut any = false;
+    for &x in v {
+        if x.is_finite() {
+            any = true;
+            if x < lo { lo = x; }
+            if x > hi { hi = x; }
+        }
+    }
+    if any { Some((lo, hi)) } else { None }
+}
+
+#[cfg(feature = "rizzma")]
+fn color_to_rgba(c: &Color, alpha: Option<f64>) -> rizzma::core::color::Rgba {
+    use rizzma::core::color::Rgba;
+    let mult = alpha.unwrap_or(1.0);
+    match c {
+        Color::Rgba(v) => Rgba {
+            r: v[0].clamp(0.0, 1.0),
+            g: v[1].clamp(0.0, 1.0),
+            b: v[2].clamp(0.0, 1.0),
+            a: (v[3] * mult).clamp(0.0, 1.0),
+        },
+        Color::Name(n) => {
+            let (r, g, b, a) = match n.as_str() {
+                "k" | "black" => (0.0, 0.0, 0.0, 1.0),
+                "w" | "white" => (1.0, 1.0, 1.0, 1.0),
+                "r" | "red" => (1.0, 0.0, 0.0, 1.0),
+                "g" | "green" => (0.0, 128.0 / 255.0, 0.0, 1.0),
+                "b" | "blue" => (0.0, 0.0, 1.0, 1.0),
+                "c" | "cyan" => (0.0, 1.0, 1.0, 1.0),
+                "m" | "magenta" => (1.0, 0.0, 1.0, 1.0),
+                "y" | "yellow" => (1.0, 1.0, 0.0, 1.0),
+                "gray" | "grey" => (128.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 1.0),
+                _ if n.starts_with('#') && (n.len() == 7 || n.len() == 9) => {
+                    let h = |i: usize| u8::from_str_radix(&n[i..i + 2], 16).map(|v| v as f64 / 255.0).unwrap_or(0.0);
+                    let a = if n.len() == 9 { h(7) } else { 1.0 };
+                    (h(1), h(3), h(5), a)
+                }
+                _ => {
+                    // NOTE(rizzma): The provided Rizzma signatures expose no named-colour parser (only colormap lookup), so retain the black fallback for unrecognised names.
+                    (0.0, 0.0, 0.0, 1.0)
+                }
+            };
+            Rgba { r, g, b, a: (a * mult).clamp(0.0, 1.0) }
+        }
+    }
+}
+
+#[cfg(feature = "rizzma")]
+fn contour_segments(
+    z: &[f64],
+    ny: usize,
+    nx: usize,
+    xs: &[f64],
+    ys: &[f64],
+    level: f64,
+) -> Vec<((f64, f64), (f64, f64))> {
+    let mut out = Vec::new();
+    if ny < 2 || nx < 2 || !level.is_finite() { return out; }
+    for j in 0..ny - 1 {
+        let y0 = ys[j];
+        let y1 = ys[j + 1];
+        for i in 0..nx - 1 {
+            let x0 = xs[i];
+            let x1 = xs[i + 1];
+            let v00 = z[j * nx + i];
+            let v10 = z[j * nx + i + 1];
+            let v11 = z[(j + 1) * nx + i + 1];
+            let v01 = z[(j + 1) * nx + i];
+            if !(v00.is_finite() && v10.is_finite() && v11.is_finite() && v01.is_finite()) { continue; }
+            let b0 = v00 >= level;
+            let b1 = v10 >= level;
+            let b2 = v11 >= level;
+            let b3 = v01 >= level;
+            if b0 == b1 && b1 == b2 && b2 == b3 { continue; }
+            let mut pts: Vec<(f64, f64)> = Vec::with_capacity(4);
+            // bottom
+            if b0 != b1 {
+                let t = (level - v00) / (v10 - v00);
+                pts.push((x0 + t * (x1 - x0), y0));
+            }
+            // right
+            if b1 != b2 {
+                let t = (level - v10) / (v11 - v10);
+                pts.push((x1, y0 + t * (y1 - y0)));
+            }
+            // top
+            if b2 != b3 {
+                let t = (level - v11) / (v01 - v11);
+                pts.push((x1 + t * (x0 - x1), y1));
+            }
+            // left
+            if b3 != b0 {
+                let t = (level - v01) / (v00 - v01);
+                pts.push((x0, y1 + t * (y0 - y1)));
+            }
+            match pts.len() {
+                2 => out.push((pts[0], pts[1])),
+                4 => {
+                    let center = 0.25 * (v00 + v10 + v11 + v01);
+                    if center >= level {
+                        if b0 && b2 {
+                            out.push((pts[0], pts[1]));
+                            out.push((pts[2], pts[3]));
+                        } else {
+                            out.push((pts[3], pts[0]));
+                            out.push((pts[1], pts[2]));
+                        }
+                    } else {
+                        if b0 && b2 {
+                            out.push((pts[3], pts[0]));
+                            out.push((pts[1], pts[2]));
+                        } else {
+                            out.push((pts[0], pts[1]));
+                            out.push((pts[2], pts[3]));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+#[cfg(feature = "rizzma")]
+fn filled_runs(
+    z: &[f64],
+    ny: usize,
+    nx: usize,
+    xs: &[f64],
+    ys: &[f64],
+    level: f64,
+) -> Vec<(Vec<f64>, Vec<f64>, Vec<f64>)> {
+    if ny == 0 || nx == 0 || !level.is_finite() { return Vec::new(); }
+    let mut cols: Vec<Option<(f64, f64)>> = Vec::with_capacity(nx);
+    for i in 0..nx {
+        let mut any = false;
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for j in 0..ny {
+            let v = z[j * nx + i];
+            if v.is_finite() && v >= level {
+                any = true;
+                if ys[j] < lo { lo = ys[j]; }
+                if ys[j] > hi { hi = ys[j]; }
+            }
+        }
+        if ny > 1 {
+            for j in 0..ny - 1 {
+                let a = z[j * nx + i];
+                let b = z[(j + 1) * nx + i];
+                if a.is_finite() && b.is_finite() && ((a >= level) != (b >= level)) {
+                    let t = (level - a) / (b - a);
+                    let y = ys[j] + t * (ys[j + 1] - ys[j]);
+                    if y < lo { lo = y; }
+                    if y > hi { hi = y; }
+                }
+            }
+        }
+        cols.push(if any && lo.is_finite() && hi.is_finite() { Some((lo, hi)) } else { None });
+    }
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < nx {
+        if let Some((lo, hi)) = cols[i] {
+            let mut rx = Vec::new();
+            let mut ry1 = Vec::new();
+            let mut ry2 = Vec::new();
+            while i < nx {
+                if let Some((lo, hi)) = cols[i] {
+                    rx.push(xs[i]);
+                    ry1.push(lo);
+                    ry2.push(hi);
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            if rx.len() >= 2 {
+                runs.push((rx, ry1, ry2));
+            }
+        } else {
+            i += 1;
+        }
+    }
+    runs
+}
+
+/// Rizzma SVGs of a [`PdfFigure`]: the main panel (Greys image over the extent, line and filled contours at the
+/// cell centres of `origin='lower'`, axis labels), then the `pXhist` and `pYhist` marginal panels when present.
+#[cfg(feature = "rizzma")]
+pub fn render_rizzma(f: &PdfFigure) -> Vec<String> {
+    use rizzma::{core::color::Rgba, Figure};
+    let [x0, x1, y0, y1] = f.extent;
+    let (dx, dy) = ((x1 - x0) / f.nx as f64, (y1 - y0) / f.ny as f64);
+    let xs: Vec<f64> = (0..f.nx).map(|i| x0 + (i as f64 + 0.5) * dx).collect();
+    let ys: Vec<f64> = (0..f.ny).map(|j| y0 + (j as f64 + 0.5) * dy).collect();
+    let mut figure = Figure::new(6.4, 4.8);
+    let ax = figure.add_axes(0.12, 0.12, 0.83, 0.80);
+    if let Some(l) = &f.xlabel { ax.set_xlabel(l.as_str()); }
+    if let Some(l) = &f.ylabel { ax.set_ylabel(l.as_str()); }
+    ax.set_xlim(x0, x1);
+    ax.set_ylim(y0, y1);
+    let mut values = Vec::with_capacity(f.ny * f.nx);
+    for j in (0..f.ny).rev() {
+        values.extend_from_slice(&f.image[j * f.nx..(j + 1) * f.nx]);
+    }
+    let (vmin, vmax) = finite_minmax(&f.image).unwrap_or((0.0, 1.0));
+    ax.imshow(&values, f.ny, f.nx)
+        .cmap("gray_r")
+        .vmin(vmin)
+        .vmax(vmax);
+    let mut has_legend = false;
+    for c in &f.contours {
+        if c.filled {
+            if let Some(&level) = c.levels.first() {
+                let col = color_to_rgba(&c.color, c.alpha);
+                let runs = filled_runs(&c.z, f.ny, f.nx, &xs, &ys, level);
+                // NOTE(rizzma): Rizzma's contourf accepts only z/nrows/ncols and the provided signatures expose no contour levels, colour, or alpha controls, so retain the constant-colour fill_between_with_color approximation above the lowest level.
+                for (rx, ry1, ry2) in runs {
+                    ax.fill_between_with_color(&rx, &ry1, &ry2, Rgba { r: col.r, g: col.g, b: col.b, a: col.a });
+                }
+            }
+        } else {
+            let col = color_to_rgba(&c.color, None);
+            let mut labeled = false;
+            for &level in &c.levels {
+                let segs = contour_segments(&c.z, f.ny, f.nx, &xs, &ys, level);
+                for ((xa, ya), (xb, yb)) in segs {
+                    let line = ax.plot(&[xa, xb], &[ya, yb])
+                        .set_color(Rgba { r: col.r, g: col.g, b: col.b, a: col.a });
+                    if !labeled {
+                        if let Some(l) = &c.label {
+                            line.set_label(l.as_str());
+                            labeled = true;
+                            has_legend = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if has_legend { ax.legend_auto(); }
+    let mut out = vec![figure.to_svg()];
+    let fallback = f.contours.get(1).map(|c| color_to_rgba(&c.color, None)).unwrap_or(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 });
+    for p in [&f.top, &f.right].into_iter().flatten() {
+        let pts: Vec<(f64, f64)> = p.x.iter().zip(&p.y).filter(|(a, b)| a.is_finite() && b.is_finite()).map(|(&a, &b)| (a, b)).collect();
+        let (px, py): (Vec<f64>, Vec<f64>) = pts.into_iter().unzip();
+        let mut fig = Figure::new(6.4, 4.8);
+        let ax = fig.add_axes(0.12, 0.12, 0.83, 0.80);
+        ax.set_xlim(p.xlim.0, p.xlim.1);
+        ax.set_ylim(p.ylim.0, p.ylim.1);
+        ax.plot(&px, &py).set_color(Rgba { r: fallback.r, g: fallback.g, b: fallback.b, a: fallback.a });
+        out.push(fig.to_svg());
     }
     out
 }

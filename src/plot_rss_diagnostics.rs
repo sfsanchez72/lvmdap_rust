@@ -114,7 +114,7 @@ pub fn figures(wl: &[f64], flux: &[f64], err: &[f64], bad: &[bool], shape: (usiz
 
 /// kuva SVG of one [`DiagFigure`].
 #[cfg(feature = "plots")]
-pub fn render(f: &DiagFigure) -> String {
+pub fn render_kuva(f: &DiagFigure) -> String {
     use kuva::backend::svg::SvgBackend;
     use kuva::plot::legend::LegendPosition;
     use kuva::plot::line::LinePlot;
@@ -133,4 +133,43 @@ pub fn render(f: &DiagFigure) -> String {
     let layout = Layout::auto_from_plots(&plots).with_title(f.title.clone()).with_x_label(f.xlabel.clone())
         .with_y_label(f.ylabel.clone()).with_legend_position(LegendPosition::InsideTopLeft);
     SvgBackend.render_scene(&render_multiple(plots, layout))
+}
+
+#[cfg(feature = "plots")]
+pub fn render(f: &DiagFigure) -> String {
+    crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
+}
+
+/// Rizzma SVG of one [`DiagFigure`].
+#[cfg(feature = "rizzma")]
+pub fn render_rizzma(f: &DiagFigure) -> String {
+    use rizzma::{core::color::Rgba, Figure, LegendLocation};
+    let colour = |c: &str| -> String {
+        match c { "black" => "#000000", "tab:orange" => "#ff7f0e", "tab:blue" => "#1f77b4", "tab:green" => "#2ca02c",
+                  "tab:red" => "#d62728", "tab:purple" => "#9467bd", "gray" => "#808080", o => o }.to_string()
+    };
+    let rgba = |c: &str, alpha: Option<f64>| -> Rgba {
+        let mut color = Rgba::from_hex(&colour(c)).expect("constant hexadecimal color");
+        if let Some(a) = alpha { color.a = a; }
+        color
+    };
+    let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+    // NOTE(rizzma): the listed Rizzma signatures expose no auto-layout call equivalent to kuva's
+    // Layout::auto_from_plots; fixed add_axes margins are the closest behaviour.
+    let ax = figure.add_axes(0.08, 0.17, 0.88, 0.68);
+    ax.set_title(f.title.as_str()).set_xlabel(f.xlabel.as_str()).set_ylabel(f.ylabel.as_str());
+    for l in &f.lines {
+        let color = rgba(&l.color, l.alpha);
+        // Pass the full x/y vectors, including NaNs, so masked samples break the line as in matplotlib.
+        ax.plot(&l.x, &l.y).set_color(color).set_label(l.label.as_str()).set_linewidth(l.lw);
+    }
+    if f.lines.len() > 1 {
+        let entries: Vec<(Rgba, String)> = f.lines.iter()
+            .map(|l| (rgba(&l.color, l.alpha), l.label.clone()))
+            .collect();
+        // NOTE(rizzma): legend_at with LegendLocation::UpperLeft matches the requested placement,
+        // but the listed signatures expose no legend fontsize or ncol controls.
+        ax.legend_at(entries, LegendLocation::UpperLeft);
+    }
+    figure.to_svg()
 }

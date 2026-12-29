@@ -4,6 +4,34 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on th
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.1.0 (2026-12-28)
+
+Rizzma release. The fitted products are unchanged: with the same random seed,
+the binned frame 3489 run gives the same values in all 28,875 product columns
+as 3.0.3.
+
+- Every figure can now be drawn with Rizzma 1.14.1 as well as Kuva. Both
+  renderers are built into the release, and the config YAML key
+  `plot_backend` chooses one at run time: `rizzma` (the default, also when
+  the key is absent) or `kuva`. The release bundle carries the production
+  configuration `share/lvm-dap_SN5_general_3.1.0.yaml`, which is the 2.1.6
+  general template with `plot_backend: rizzma`. Build with
+  `--features "openblas64 tap qhull wcs plots rizzma"`; without `rizzma`
+  figures are drawn with Kuva.
+- Rizzma figures follow matplotlib more closely than Kuva: the RA axis is
+  inverted, spectra break at masked pixels instead of joining across them,
+  and masked wavelength ranges are shaded. On binned frames the Rizzma fibre-map
+  markers cover the bin aperture (the median distance to the nearest bin), as
+  Python decided; Kuva keeps its fixed small point. Rizzma SVG files are larger
+  because text is written as outlines. The documentation page "Kuva and
+  Rizzma figures" compares 17 figures from both renderers.
+- Fixed the `stellar_resume` annotation: the A_V, <log t> and <log Z>
+  labels kept their raw TeX because five replacement patterns had line
+  breaks where `\rm` and `\right` belong. This applies to both renderers.
+- Known limit, shared by both renderers: the right panel of the stellar CCF
+  figure is empty because its moment-width line falls outside the fixed
+  0 to 1 limits.
+
 ## 3.0.3 (2026-12-28)
 
 - `lvm-dap-clean-st-mw` now draws the two Milky Way foreground maps of the
