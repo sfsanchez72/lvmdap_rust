@@ -3232,3 +3232,17 @@ scalar and the instrumental width as a NumPy array. Using scalar libm
 3489 replay matched all 17 products after checking run metadata. Binned
 6109 and 9379 each matched seven products. The same 6109 binary produced
 the same result on node A and node C.
+
+## 2026-12-29 · Unported branch found by the inject-and-recover simulation (open)
+
+- Where: `src/dap_conf.rs` (the strong-stellar selection in the RSS fit). When no spectrum passes
+  `flux_c > sn_cut_st * flux_e`, the Python reference copies the integrated RSP fit to every fibre. Rust returns
+  `Unsupported: ... not yet wired` and stops after the first pass.
+- Found by: the K = 2 noise level of the inject-and-recover test (binned frame 3489, Rust bins, 3.1.0, noise twice the
+  frame uncertainty). No fibre had a strong stellar component. K = 0.5 and K = 1 do not reach this branch.
+- Status (29 Dec, owner request): ported exactly from dap.py 1392-1408. Every fibre adopts copies of the
+  integrated RSP and COEFFS tables with `id` replaced by the fibre id (appended when absent), accumulated in fibre
+  order in batches of 64. No bright-fibre fits, interpolation, velocity-map figure or SPS update take place, and the
+  bright-fibre tables stay absent, as in Python. No tolerance changed. Verified (29 Dec): the K = 2 refit with the
+  fixed build logs "No spectra with strong stellar component: END ALL" in the first pass, then completes the Local
+  Volume refit (1 strong-stellar fibre) and writes the final products. Closed; ships in 3.1.1.

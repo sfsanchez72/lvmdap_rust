@@ -10,7 +10,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Release date of this version. Written where Python writes `dap_date`
 /// ('2026-12-16' in 2.1.6): the dap_date / DAP_DATE header cards. An expected difference from Python, like VERSION.
-pub const RELEASE_DATE: &str = "2026-12-28";
+pub const RELEASE_DATE: &str = "2026-12-29";
 
 /// `--version` as the only argument: print `<program> <VERSION>` and exit with status 0. Added to every Rust
 /// command (only `lvm-dap` had `--version` in Python, where it prints `lvm-dap <version> (<package path>)`;

@@ -207,6 +207,7 @@ pub fn render_kuva(f: &SimpleFigure) -> String {
     SvgBackend.render_scene(&render_multiple(plots, layout))
 }
 
+#[cfg(feature = "plots")]
 pub fn render(f: &SimpleFigure) -> String {
     crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
 }

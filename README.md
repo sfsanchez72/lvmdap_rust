@@ -19,7 +19,11 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 
 ## Current release
 
-Version 3.1.0 draws the figures with Rizzma or Kuva. The config YAML key
+Version 3.1.1 is the current release and the recommended Rust version.
+It corrects frames in which no fibre passes the strong-stellar cut: as in
+Python 2.1.6, every fibre now adopts the integrated stellar fit (release
+3.1.0 stopped after the first pass). Otherwise its products are those of
+3.1.0. Since 3.1.0 the release draws the figures with Rizzma or Kuva. The config YAML key
 `plot_backend` chooses the renderer (`rizzma` by default, or `kuva`), and
 the release bundle carries the production configuration
 `share/lvm-dap_SN5_general_3.1.0.yaml`. On binned frames the fibre maps
@@ -33,6 +37,15 @@ collects saved spectral fits, RGB maps, aperture diagnostics, numerical
 comparisons and performance measurements. The
 [Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
 and the scope of the evidence.
+
+### Version 3.1.1
+
+- Frames with no strong-stellar fibre follow Python 2.1.6 (dap.py 1392-1408) instead of stopping; see
+  [CHANGELOG.md](CHANGELOG.md) and [port/discrepancies.md](port/discrepancies.md). Verified with the
+  inject-and-recover simulation of binned frame 3489 at twice the frame noise, which 3.1.0 could not complete.
+- Builds without the `plots` feature compile again.
+- The inject-and-recover simulation (`analysis/sim_recovery_inject.py`, `analysis/sim_recovery_compare.py`) and its
+  results for frames 3489, 6101 and 9379 (`analysis/sim_recovery_results/`) are included.
 
 ### Version 3.1.0
 
@@ -178,10 +191,10 @@ and the paths of the run.
 
 ## Deployment and validation status
 
-The verified 3.1.0 bundle is installed on node E, node A, node B,
+The verified 3.1.1 bundle is installed on node E, node A, node B,
 node C, node D, node F and the report host, alongside the earlier releases for
-rollback. Older hosts use the private release runtime described in
-[deployment](deploy/README.md). The the Slurm controller planners for 3.1.0 generate
+rollback (3.1.0 included). Older hosts use the private release runtime described in
+[deployment](deploy/README.md). The the Slurm controller planners generate
 binned and unbinned Slurm jobs that pass the production configuration.
 Binned jobs read only the Rust-binned SFrames
 (`lvmSFrame-bin-<id>-rust.fits`, made by `lvm-dap-bin-frame`). A production
@@ -214,12 +227,16 @@ binned frame 3489 drawn by both renderers from identical products.
 
 ## Scope and known limitations
 
-Version 3.1.0 implements the required functional inventory,
+Version 3.1.1 implements the required functional inventory,
 including the simulator and the Kuva and Rizzma figures. The validation table above
 records the remaining scientific and production gates. The Python
 `io.probe_method_time_consumption` helper uses `cProfile`. The temporary
 simulator reference overlay is documented with the pinned reference
 issues. [Python 2.1.6 known issues](docs/PYTHON_2_1_6_KNOWN_ISSUES.md)
+
+Release 3.1.0 stops after the first pass on frames in which no fibre passes the
+strong-stellar cut. Release 3.1.1 ports the Python behaviour exactly (see
+[CHANGELOG.md](CHANGELOG.md)).
 
 ## How the port is compared with Python
 
@@ -237,8 +254,8 @@ issues. [Python 2.1.6 known issues](docs/PYTHON_2_1_6_KNOWN_ISSUES.md)
 
 All differences are listed with their evidence in [port/discrepancies.md](port/discrepancies.md). The deliberate ones:
 
-- **Program version and date.** `DAP_VER`/`dap_ver` carry the Rust release (3.1.0) and `DAP_DATE`/`dap_date` its
-  release date, 2026-12-28 (Python: `2.1.6`, `2026-12-16`). The Gaia cache `CODEVER` and the `code_version` text carry
+- **Program version and date.** `DAP_VER`/`dap_ver` carry the Rust release (3.1.1) and `DAP_DATE`/`dap_date` its
+  release date, 2026-12-29 (Python: `2.1.6`, `2026-12-16`). The Gaia cache `CODEVER` and the `code_version` text carry
   the Rust version. `PRODVER` stays 2.1.6.
   The comparison scripts report these values as expected differences.
 - **D8, `get_ratio`.** Where the stellar model is <= 0, the continuum ratio is exactly 1 (Python divides by zero

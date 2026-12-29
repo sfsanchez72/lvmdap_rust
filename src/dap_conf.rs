@@ -1864,7 +1864,30 @@ pub fn stage_e(a: &mut StageA, d: &mut StageA2, b: &mut StageB, env: &Env, run_s
     let bright: Vec<usize> = (0..nf).filter(|&r| mask_st[r]).collect();
     let tab_pt_st = take_rows(&d.tab_pt, &bright);
     if len_mask_st == 0 {
-        return Err("Unsupported: no spectra with a strong stellar component (integrated RSP copied to every fibre) not yet wired".into());
+        // dap.py 1392-1408: every fibre adopts the integrated RSP and COEFFS tables, with `id` set to the fibre id
+        // (`tab['id'] = np.repeat(id_fib, len(tab))` replaces the column in place, or appends it when absent)
+        use crate::strong_priority::{MCol, MData};
+        println!("# No spectra with strong stellar component: END ALL");
+        let ids: Vec<String> = match &d.tab_pt.get("id").ok_or("KeyError: 'id'")?.data {
+            MData::Str(v) => v.clone(), _ => return Err("TypeError: tab_PT['id'] is not a string column".into()),
+        };
+        let (m_rsp, m_co) = (tab_to_mtable(&b.tab_m_rsp), tab_to_mtable(&b.tab_m_coeffs));
+        let mut accs: Vec<crate::table_accumulator::TableAccumulator> = (0..2).map(|_| crate::table_accumulator::TableAccumulator::new(64).unwrap()).collect();
+        for id_fib in &ids {
+            for (acc, base) in accs.iter_mut().zip([&m_rsp, &m_co]) {
+                let mut now = base.clone();
+                let col = MCol { name: "id".into(), data: MData::Str(vec![id_fib.clone(); now.len]), mask: None };
+                match now.cols.iter().position(|c| c.name == "id") { Some(k) => now.cols[k] = col, None => now.cols.push(col) }
+                acc.append(now)?;
+            }
+        }
+        let mut fin = accs.into_iter().map(|mut x| x.finish()).collect::<Result<Vec<_>, _>>()?.into_iter();
+        let ri = crate::rss_adopt_fit::mtable_to_tab(&fin.next().unwrap());
+        let ci = crate::rss_adopt_fit::mtable_to_tab(&fin.next().unwrap());
+        checkpoint(env, "L1566", &[("mask_st", Cp::B(&mask_st)), ("tab_rsp_interp['z']", Cp::F(&tab_f(&ri, "z").unwrap_or_default())),
+                                   ("tab_coeffs_interp['COEFF']", Cp::F(&tab_f(&ci, "COEFF").unwrap_or_default()))])?;
+        return Ok(StageE { mask_st, tab_pt_st, tab_rsp_st: None, tab_coeffs_st: None, tab_elines_st: None, tab_pm_st: None,
+                           tab_rsp_interp: ri, tab_coeffs_interp: ci, sps: b.sps.clone(), ccf_template: None });
     }
     println!("##########################################################################");
     println!("# Start fitting the RSS spectra of bright stellar components with RSPs ##");

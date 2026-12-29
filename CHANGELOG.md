@@ -4,6 +4,23 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on th
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.1.1 (2026-12-29)
+
+Correction release. Products of frames with at least one strong-stellar fibre are unchanged.
+
+- Builds without the `plots` feature compile again (four figure dispatchers
+  lacked the `plots` gate in 3.1.0). Production builds, which enable `plots`,
+  are unaffected; the installed bundles are built from 97d1da7.
+
+
+- Frames in which no fibre passes the strong-stellar cut no longer stop
+  after the first pass. As in Python 2.1.6 (dap.py 1392-1408), every
+  fibre adopts the integrated RSP and COEFFS tables with its own id.
+  Release 3.1.0 stopped with "Unsupported: no spectra with a strong stellar
+  component". Found by the inject-and-recover simulation at twice the frame
+  noise; see port/discrepancies.md (29 Dec 2026). Verified: the twice-noise
+  refit of binned frame 3489 now completes and writes the final products.
+
 ## 3.1.0 (2026-12-28)
 
 Rizzma release. The fitted products are unchanged: with the same random seed,

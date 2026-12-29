@@ -166,6 +166,7 @@ pub fn render_kuva(f: &MapFigure) -> String {
     SvgBackend.render_scene(&render_multiple(plots, layout))
 }
 
+#[cfg(feature = "plots")]
 pub fn render(f: &MapFigure) -> String {
     crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
 }
@@ -339,6 +340,7 @@ pub fn render_rgb_kuva(f: &RgbFigure) -> String {
     SvgBackend.render_scene(&render_multiple(plots, layout))
 }
 
+#[cfg(feature = "plots")]
 pub fn render_rgb(f: &RgbFigure) -> String {
     crate::plot_dispatch!(render_rgb_kuva(f), render_rgb_rizzma(f))
 }
@@ -433,6 +435,7 @@ pub fn render_plotty_kuva(f: &PlottyFigure) -> String {
     SvgBackend.render_scene(&render_multiple(plots, layout))
 }
 
+#[cfg(feature = "plots")]
 pub fn render_plotty(f: &PlottyFigure) -> String {
     crate::plot_dispatch!(render_plotty_kuva(f), render_plotty_rizzma(f))
 }
