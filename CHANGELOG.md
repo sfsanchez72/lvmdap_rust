@@ -4,6 +4,16 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on th
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.1.3 (2026-12-29)
+
+Alignment of `lvm-dap-gen-out-mod` with the Python 2.1.6 correction (sdss/lvmdap fdc7660). The fibre fit
+(`lvm-dap-conf`, `lvm-dap-run`) is unchanged from 3.1.2 and already agrees with fdc7660.
+
+- The stellar plane is attenuated first and then scaled to `med_flux_st` over WAVENORM·(1 + z) ± 45 Å, with no
+  condition on the sign of the flux (3.1.2 kept the uncorrected level for fibres with `med_flux_st <= 0`).
+- A missing WAVENORM card means 5500 Å, as in Python (3.1.2 skipped the correction).
+- `LVMDAP_ADOPTED_MODEL_RENORM=0` still reproduces 2.1.6 bit for bit.
+
 ## 3.1.2 (2026-12-29)
 
 Correction release with a deliberate deviation from Python 2.1.6 (owner request).

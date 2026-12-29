@@ -3278,3 +3278,19 @@ the same result on node A and node C.
   `LVMDAP_ADOPTED_MODEL_RENORM=0`: A_V, stellar dispersion and med_flux identical; BEST C01 fluxes new/old in fibres
   with A_V > 0.3 (42): Hδ 1.071, Hγ 1.040, Hβ 1.016, Hα 1.002; fibres with A_V < 0.05 and [O III] 5007,
   [N II] 6583, [S II] 6716: 1.000.
+- 3.1.3 alignment with Python fdc7660 (owner review, 29 Dec 2026). `src/rss_adopt_fit.rs` already matches
+  `scale_to_observed_flux` in `dap_core.py` (same formula, pixels, order and fallback); unchanged.
+  `src/gen_output_model.rs` (`stellar_plane`) now follows `gen_output_model.py` of fdc7660: (1) no condition on the
+  flux; 3.1.2 kept the 2.1.6 level when `med_flux_st <= 0`, which differed from Python by 37 % at A_V = 0.5 and 75 % at
+  A_V = 1.5 for a flux of −0.3; (2) the convolved model is attenuated without the flux, its median over the finite
+  window pixels is taken (`level` = 1 when not finite or not positive) and it is multiplied by
+  `(med_flux_st / f_scale) / level`; (3) a missing WAVENORM card gives 5500 Å (3.1.2 skipped the correction); a
+  non-numeric card is refused. The window is `|wave − WAVENORM·(1 + z)| <= 45` in float64, as NumPy 2 promotes the
+  float32 WAVE against the float64 redshift scalar. With `LVMDAP_ADOPTED_MODEL_RENORM=0` the 2.1.6 expression (flux
+  before the dust) is unchanged. Unit tests `gen_output_model::stellar_plane_tests`: target −0.3 at A_V = 0, 0.5 and 1.5
+  reaches the window median; target 0 gives a zero model; missing WAVENORM equals 5500; renorm off is bit-identical to
+  the 2.1.6 expression.
+  Replay (`tests/extra/check_gen_output_model.py`, 22 cases on binned frame 6109, two DAP tables): against the pinned
+  8d55494 with the three fdc7660 files overlaid (module-hash assertion skipped in a temporary copy) and Rust defaults,
+  stdout, stderr, outcomes and all files identical, 0 mismatches; against the unmodified pinned 2.1.6 with
+  `LVMDAP_ADOPTED_MODEL_RENORM=0`, likewise 0 mismatches. No pin, reference or tolerance changed.

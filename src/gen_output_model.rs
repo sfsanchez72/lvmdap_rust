@@ -143,6 +143,37 @@ fn pystr(v: &PyVal) -> Result<String, Fail> { Ok(py_str(v)?) }
 
 /// A DAP column as float64: float64 values, or int64 values (exact). Float32 columns are refused where Python's
 /// arithmetic would stay in float32; `widen` accepts them where the value is only stored into a float64 array.
+/// `float(hdu_rsp['SPECTRA'].header.get('WAVENORM', 5500.))` (fdc7660): 5500 when the card is missing.
+fn wavenorm_card(v: Option<&crate::pyfits::Value>) -> Result<f64, Fail> {
+    match v {
+        None => Ok(5500.0),
+        Some(crate::pyfits::Value::Int(i) | crate::pyfits::Value::NpInt(i)) => Ok(*i as f64),
+        Some(crate::pyfits::Value::Float(f) | crate::pyfits::Value::NpFloat(f)) => Ok(*f),
+        Some(_) => Err(unsup("non-numeric WAVENORM")),
+    }
+}
+
+/// Stellar plane of one fibre (`model_spectra[1,i,:]`).
+///
+/// `renorm` (3.1.2, Python fdc7660): `scale_to_observed_flux(spec_apply_dust(wave, model_rsp, AV, 3.1, 'CCM'),
+/// |wave - wavenorm*(1+z)| <= 45, med_flux_st/f_scale)`: attenuate the convolved model, take the median of its finite
+/// values in the window and multiply by `target/level`; `level` = 1 when that median is not finite or not positive.
+/// There is no condition on the flux. The window is computed in float64 (NumPy 2 promotes the float32 WAVE against the
+/// float64 scalar). Without `renorm`: the 2.1.6 expression `spec_apply_dust(wave, model_rsp*med_flux_st/f_scale, ...)`.
+fn stellar_plane(wave32: &[f32], wave: &[f64], conv: &[f64], av: f64, z: f64, flux_st: f64, wavenorm: f64, renorm: bool)
+    -> Result<Vec<f64>, String> {
+    if !renorm {
+        let scaled: Vec<f64> = conv.iter().map(|&x| x * flux_st / F_SCALE).collect();
+        return crate::pyfit3d_stats::spec_apply_dust_ccm_f32(wave32, &scaled, av, 3.1);
+    }
+    let raw = crate::pyfit3d_stats::spec_apply_dust_ccm_f32(wave32, conv, av, 3.1)?;
+    let c = wavenorm * (1.0 + z);
+    let win: Vec<bool> = wave.iter().map(|&w| (w - c).abs() <= 45.0).collect();
+    let level = crate::stellar_level::renorm_factor(&raw, &win).unwrap_or(1.0);
+    let k = (flux_st / F_SCALE) / level;
+    Ok(raw.iter().map(|&v| v * k).collect())
+}
+
 fn colf(t: &ATable, name: &str, widen: bool) -> Result<Vec<f64>, Fail> {
     let c: &ACol = crate::read_dap::col(t, name).map_err(Fail::Exc)?;
     if c.mask.as_ref().is_some_and(|m| m.iter().any(|&x| x)) { return Err(unsup(&format!("masked values in {name}"))); }
@@ -409,7 +440,8 @@ fn run(prog: &str, cmd_args: &[String], now: f64, columns: usize, hooked: &mut b
         }
     };
     let (crv, cdl) = (hnum("CRVAL1")?, hnum("CDELT1")?);
-    let wavenorm: Option<f64> = hnum("WAVENORM").ok();
+    // float(header.get('WAVENORM', 5500.)) (fdc7660): a missing card gives 5500; a non-numeric one is refused.
+    let wavenorm: f64 = wavenorm_card(sp.header.get("WAVENORM"))?;
     let naxis1 = match sp.header.get("NAXIS1") { Some(crate::pyfits::Value::Int(i)) => *i as usize, _ => return Err(unsup("NAXIS1")) };
     let rsp_wave: Vec<f64> = (0..naxis1).map(|i| crv + cdl * i as f64).collect();
     let (rshape, rsp) = image_f64(sp, "SPECTRA")?;
@@ -433,21 +465,8 @@ fn run(prog: &str, cmd_args: &[String], now: f64, columns: usize, hooked: &mut b
         let sigma_inst = py_float_of(&attr("sigma_inst")?)?;
         let conv = crate::pyfit3d_stats::shift_convolve(&wave, &rsp_wave, &model_rsp, a_redshift[i], a_sigma[i], Some(sigma_inst))
             .map_err(Fail::Exc)?;
-        let scaled: Vec<f64> = conv.iter().map(|&x| x * a_flux_st[i] / F_SCALE).collect();
-        let mut dusty = crate::pyfit3d_stats::spec_apply_dust_ccm_f32(&wave32, &scaled, a_av[i], 3.1).map_err(Fail::Exc)?;
-        // 3.1.2: med_flux_st is the observed (attenuated) level; bring the attenuated model back to it in the
-        // normalization window WAVENORM*(1+z) +- 45 A (src/stellar_level.rs). LVMDAP_ADOPTED_MODEL_RENORM=0 = 2.1.6.
-        if crate::stellar_level::enabled() {
-            if let Some(wn) = wavenorm {
-                let c = wn * (1.0 + a_redshift[i]);
-                let win: Vec<bool> = wave.iter().map(|&w| w >= c - 45.0 && w <= c + 45.0).collect();
-                let target = a_flux_st[i] / F_SCALE;
-                if let (Some(m), true) = (crate::stellar_level::renorm_factor(&dusty, &win), target.is_finite() && target > 0.0) {
-                    let k = target / m;
-                    for v in dusty.iter_mut() { *v *= k; }
-                }
-            }
-        }
+        let dusty = stellar_plane(&wave32, &wave, &conv, a_av[i], a_redshift[i], a_flux_st[i], wavenorm,
+                                  crate::stellar_level::enabled()).map_err(Fail::Exc)?;
         for (j, &v) in dusty.iter().enumerate() { ms[plane + i * nx + j] = v as f32; }
         println!("### **** {i}/{ny} *****");
     }
@@ -509,4 +528,63 @@ fn run(prog: &str, cmd_args: &[String], now: f64, columns: usize, hooked: &mut b
     println!("# ALL DONE !!! ");
     println!("#############################");
     Ok(())
+}
+
+#[cfg(test)]
+mod stellar_plane_tests {
+    use super::*;
+    fn wn(v: Option<&crate::pyfits::Value>) -> f64 { wavenorm_card(v).ok().expect("numeric WAVENORM") }
+
+    fn grid() -> (Vec<f32>, Vec<f64>, Vec<f64>) {
+        let w32: Vec<f32> = (0..2000).map(|i| 3600.0f32 + 3.0 * i as f32).collect();
+        let w: Vec<f64> = w32.iter().map(|&x| x as f64).collect();
+        let conv: Vec<f64> = w.iter().map(|&x| 1.0 + 0.3 * ((x - 5500.0) / 2000.0) + 0.05 * (x / 37.0).sin()).collect();
+        (w32, w, conv)
+    }
+    fn window_median(m: &[f64], w: &[f64], c: f64) -> f64 {
+        let sel: Vec<f64> = m.iter().zip(w).filter(|(v, &x)| (x - c).abs() <= 45.0 && v.is_finite()).map(|(&v, _)| v).collect();
+        crate::npcompat::np_median(&sel)
+    }
+
+    /// A negative flux is applied after the dust, as in Python: the window median equals the target.
+    #[test]
+    fn negative_flux_reaches_target() {
+        let (w32, w, conv) = grid();
+        let z = 0.001;
+        for av in [0.0, 0.5, 1.5] {
+            let m = stellar_plane(&w32, &w, &conv, av, z, -0.3 * F_SCALE, 5500.0, true).unwrap();
+            let med = window_median(&m, &w, 5500.0 * (1.0 + z));
+            assert!((med / -0.3 - 1.0).abs() < 1e-12, "av={av} median={med}");
+        }
+    }
+
+    #[test]
+    fn zero_flux_gives_zero_model() {
+        let (w32, w, conv) = grid();
+        let m = stellar_plane(&w32, &w, &conv, 0.7, 0.0, 0.0, 5500.0, true).unwrap();
+        assert!(m.iter().all(|&v| v == 0.0));
+    }
+
+    #[test]
+    fn missing_wavenorm_is_5500() {
+        let v = crate::pyfits::Value::Float(5500.0);
+        assert_eq!(wn(None), wn(Some(&v)));
+        let (w32, w, conv) = grid();
+        let a = stellar_plane(&w32, &w, &conv, 0.4, 0.002, 2.0 * F_SCALE, wn(None), true).unwrap();
+        let b = stellar_plane(&w32, &w, &conv, 0.4, 0.002, 2.0 * F_SCALE, 5500.0, true).unwrap();
+        assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+    }
+
+    /// renorm off is the 2.1.6 expression, bit for bit (flux before the dust).
+    #[test]
+    fn renorm_off_is_216() {
+        let (w32, w, conv) = grid();
+        for (av, f) in [(0.0, 1.3e-16), (0.9, 4.2e-15), (1.5, -3.0e-17)] {
+            let flux_st = f * F_SCALE;
+            let old_scaled: Vec<f64> = conv.iter().map(|&x| x * flux_st / F_SCALE).collect();
+            let old = crate::pyfit3d_stats::spec_apply_dust_ccm_f32(&w32, &old_scaled, av, 3.1).unwrap();
+            let m = stellar_plane(&w32, &w, &conv, av, 0.001, flux_st, 5500.0, false).unwrap();
+            assert!(m.iter().zip(&old).all(|(x, y)| x.to_bits() == y.to_bits()), "av={av}");
+        }
+    }
 }

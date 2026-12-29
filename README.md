@@ -19,11 +19,12 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 
 ## Current release
 
-Version 3.1.2 is the current release and the recommended Rust version.
-It corrects the level of the adopted stellar model, which Python 2.1.6 and
+Version 3.1.3 is the current release and the recommended Rust version.
+Releases 3.1.2 and 3.1.3 correct the level of the adopted stellar model, which Python 2.1.6 and
 Rust 3.1.1 left too low by the dust attenuation (a deliberate deviation from
-Python 2.1.6; `adopted_model_renorm: false` restores the 2.1.6 behaviour for
-parity replays). Release 3.1.1 made frames in which no fibre passes the
+Python 2.1.6 as pinned at 8d55494; the corrected Python 2.1.6, sdss/lvmdap fdc7660,
+applies the same correction. `adopted_model_renorm: false` restores the old
+behaviour for parity replays). Release 3.1.1 made frames in which no fibre passes the
 strong-stellar cut adopt the integrated stellar fit, as in Python 2.1.6. Since 3.1.0 the release draws the figures with Rizzma or Kuva. The config YAML key
 `plot_backend` chooses the renderer (`rizzma` by default, or `kuva`), and
 the release bundle carries the production configuration
@@ -38,6 +39,12 @@ collects saved spectral fits, RGB maps, aperture diagnostics, numerical
 comparisons and performance measurements. The
 [Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
 and the scope of the evidence.
+
+### Version 3.1.3
+
+- `lvm-dap-gen-out-mod` follows the Python correction (sdss/lvmdap fdc7660) exactly: dust first, then scaling to
+  `med_flux_st` with no condition on its sign, and WAVENORM = 5500 Å when the card is missing. The fibre fit is that
+  of 3.1.2, which already agrees with fdc7660.
 
 ### Version 3.1.2
 
@@ -200,7 +207,7 @@ and the paths of the run.
 
 ## Deployment and validation status
 
-The verified 3.1.2 bundle is installed on node E, node A, node B,
+The verified 3.1.3 bundle is installed on node E, node A, node B,
 node C, node D, node F and the report host, alongside the earlier releases for
 rollback (3.1.0 included). Older hosts use the private release runtime described in
 [deployment](deploy/README.md). The the Slurm controller planners generate
