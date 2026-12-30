@@ -740,7 +740,12 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
             let dwin: Vec<bool> = (0..n).map(|i| norm[i] && dusty[i].is_finite()).collect();
             flux_st / crate::stellar_level::renorm_factor(&dusty, &dwin).unwrap_or(1.0)
         } else { flux_st };
-        spectra.model_ssp_min_uncorr = dusty.iter().map(|&v| v * scale).collect();
+        let scaled: Vec<f64> = dusty.iter().map(|&v| v * scale).collect();
+        // A negative flux_st would invert the absorption features: only the trend is kept then.
+        spectra.model_ssp_min_uncorr = if crate::stellar_level::negative_trend_enabled() {
+            crate::stellar_level::trend_for_negative_flux(wl, &scaled, flux_st, || crate::residual_cont::nspline_width(&args.fit.resid))
+                .map_err(se)?.unwrap_or(scaled)
+        } else { scaled };
         tab_set_f64(tr, "med_flux", ifu, flux_st)?;
         tab_set_f64(tr, "e_med_flux", ifu, if sel.is_empty() { f64::NAN } else { np_std_1d(&sel) })?;
         let (wr0, wr1) = match args.fit.w_range { (Some(a), Some(b)) => (a, b), _ => return Err(py("TypeError: '>=' not supported between instances of 'float' and 'NoneType'")) };

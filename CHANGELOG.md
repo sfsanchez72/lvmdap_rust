@@ -4,6 +4,15 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on th
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.1.4 (2026-12-30)
+
+Follows the corrected Python 2.1.6 (sdss/lvmdap ab624ab).
+
+- When the median continuum `med_flux` is negative, the adopted stellar model (fibre fit and `lvm-dap-gen-out-mod`)
+  is replaced by its smooth trend: the cubic spline through its medians in bins of `nsp_width` (51 Å), constant
+  beyond the outer nodes. Absorption is no longer inverted into false emission. Zero, positive and NaN fluxes are
+  unchanged. `negative_continuum_trend: false` (or `LVMDAP_NEGATIVE_CONTINUUM_TREND=0`) restores 3.1.3.
+
 ## 3.1.3 (2026-12-29)
 
 Alignment of `lvm-dap-gen-out-mod` with the Python 2.1.6 correction (sdss/lvmdap fdc7660). The fibre fit

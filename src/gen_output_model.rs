@@ -467,6 +467,15 @@ fn run(prog: &str, cmd_args: &[String], now: f64, columns: usize, hooked: &mut b
             .map_err(Fail::Exc)?;
         let dusty = stellar_plane(&wave32, &wave, &conv, a_av[i], a_redshift[i], a_flux_st[i], wavenorm,
                                   crate::stellar_level::enabled()).map_err(Fail::Exc)?;
+        // A negative med_flux would invert the absorption features: only the trend is kept then.
+        let dusty = if crate::stellar_level::negative_trend_enabled() {
+            let width = || -> Result<f64, String> {
+                let w = match get("nsp_width") { None => 51.0, Some(v) => py_float_of(&v).map_err(|e| match e { Fail::Exc(m) => m, Fail::Exit(_, a, b) => format!("{a}{b}") })? };
+                if !w.is_finite() || w <= 0.0 { return Err("ValueError: nsp_width must be finite and positive for smooth_method: nspline".into()); }
+                Ok(w)
+            };
+            crate::stellar_level::trend_for_negative_flux(&wave, &dusty, a_flux_st[i], width).map_err(Fail::Exc)?.unwrap_or(dusty)
+        } else { dusty };
         for (j, &v) in dusty.iter().enumerate() { ms[plane + i * nx + j] = v as f32; }
         println!("### **** {i}/{ny} *****");
     }

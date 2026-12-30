@@ -2,11 +2,17 @@ Validation and deployment
 =========================
 
 Release binaries are installed separately from the Python
-environment. The current release is 3.1.3, installed on all cluster hosts
-under ``~/.local/opt/lvmdap-rust/3.1.3`` with 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
+environment. The current release is 3.1.4, installed on all cluster hosts
+under ``~/.local/opt/lvmdap-rust/3.1.4`` with 3.1.3, 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
 bundle includes ``lvm-dap-run``, ``lvm-dap-conf``, ``lvm-dap-clean-st-mw``,
 ``lvm-dap-yaml-set-z``, ``lvm-dap-pointing-type``, ``lvm-dap-sim``,
 ``lvm-dap-3dcube-gen`` and ``lvm-dap-bin-frame``.
+
+Release 3.1.4 follows the corrected Python 2.1.6 (sdss/lvmdap ab624ab) when the
+median continuum of a fibre is negative: only the smooth trend of the adopted
+stellar model is kept, so its absorption is not inverted into false emission. Set
+``negative_continuum_trend: false``, or ``LVMDAP_NEGATIVE_CONTINUUM_TREND=0``, to
+reproduce 3.1.3.
 
 Release 3.1.3 aligns ``lvm-dap-gen-out-mod`` with the corrected Python 2.1.6
 (sdss/lvmdap fdc7660). Release 3.1.2 corrects the level of the adopted stellar model, a deliberate

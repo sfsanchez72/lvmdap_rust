@@ -3294,3 +3294,28 @@ the same result on node A and node C.
   8d55494 with the three fdc7660 files overlaid (module-hash assertion skipped in a temporary copy) and Rust defaults,
   stdout, stderr, outcomes and all files identical, 0 mismatches; against the unmodified pinned 2.1.6 with
   `LVMDAP_ADOPTED_MODEL_RENORM=0`, likewise 0 mismatches. No pin, reference or tolerance changed.
+
+## 2026-12-30 · Stellar model scaled to a negative median continuum (3.1.4, Python ab624ab)
+
+Owner rule of 29 Dec 2026, Python 2.1.6 commit ab624ab (sdss/lvmdap,
+`residual_continuum.stellar_model_for_negative_flux`, called in `dap_core` and `gen_output_model`). The port
+(prepared in 375c542 from the uncommitted Python tree) was checked against the committed source and released in 3.1.4.
+
+- Problem: in faint fibres `med_flux` (median of the observed spectrum in WAVENORM(1+z) ± 45 Å) can be negative
+  after the sky subtraction (93% of the fibres of 6109). The 3.1.3 model, like fdc7660, is then multiplied by a
+  negative number: inverted, its Balmer absorption becomes false emission subtracted from the gas.
+- Rule: when `med_flux < 0`, replace the scaled model by the cubic spline through its medians in bins of
+  `nsp_width` (default 51 Å; `median_fit_spectrum(..., method='spline', spline_k=3, spline_s=0, min_points_bin=3)`),
+  constant beyond the first and last nodes, zeros if any sample is not finite. No mask; `smooth_method` is not
+  read. Zero, positive and NaN fluxes: unchanged. `med_flux`, `e_med_flux`, `flux`, coefficients, A_V and kinematics
+  unchanged.
+- Rust: `src/stellar_level.rs::trend_for_negative_flux` (nodes from `decompose::median_nodes`, trend from
+  `decompose::median_fit_spectrum_spline`), called in `src/rss_adopt_fit.rs` (adopted branch, width from
+  `residual_cont::nspline_width`) and `src/gen_output_model.rs` (sign of `med_flux_st`, model already divided by
+  `F_SCALE`). As in Python, `nsp_width` is read and validated only when the flux is negative.
+- Switch: YAML `negative_continuum_trend: false` or `LVMDAP_NEGATIVE_CONTINUUM_TREND=0` gives the 3.1.3 behaviour
+  (replay of the fdc7660 references). The rule is never applied with `adopted_model_renorm: false` (2.1.6 replay).
+- Tests: four unit tests mirroring `tests/test_negative_stellar_continuum.py` (unchanged for 0, 1e-3, 2, NaN
+  without reading the width; level −2 kept in the window with < 5% of the inverted line at Hδ; NaN samples and
+  constant edges; all-NaN model gives zeros). Frame replay against the Python trend test of 6109 is pending the
+  owner's confirmation of the Python references.

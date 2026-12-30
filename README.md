@@ -19,7 +19,9 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 
 ## Current release
 
-Version 3.1.3 is the current release and the recommended Rust version.
+Version 3.1.4 is the current release and the recommended Rust version.
+Release 3.1.4 keeps only the smooth trend of the adopted stellar model when the median continuum of a fibre is
+negative, so its absorption is no longer inverted into false emission (as Python 2.1.6, sdss/lvmdap ab624ab).
 Releases 3.1.2 and 3.1.3 correct the level of the adopted stellar model, which Python 2.1.6 and
 Rust 3.1.1 left too low by the dust attenuation (a deliberate deviation from
 Python 2.1.6 as pinned at 8d55494; the corrected Python 2.1.6, sdss/lvmdap fdc7660,
@@ -39,6 +41,13 @@ collects saved spectral fits, RGB maps, aperture diagnostics, numerical
 comparisons and performance measurements. The
 [Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
 and the scope of the evidence.
+
+### Version 3.1.4
+
+- When `med_flux` is negative (faint fibres after the sky subtraction), the adopted stellar model, in the fibre fit
+  and in `lvm-dap-gen-out-mod`, is replaced by the cubic spline through its medians in bins of `nsp_width` (51 Å),
+  constant beyond the outer nodes, as in Python ab624ab. Zero, positive and NaN fluxes are unchanged.
+- `negative_continuum_trend: false` (YAML) or `LVMDAP_NEGATIVE_CONTINUUM_TREND=0` gives the 3.1.3 behaviour.
 
 ### Version 3.1.3
 
@@ -207,7 +216,7 @@ and the paths of the run.
 
 ## Deployment and validation status
 
-The verified 3.1.3 bundle is installed on node E, node A, node B,
+The verified 3.1.4 bundle is installed on node E, node A, node B,
 node C, node D, node F and the report host, alongside the earlier releases for
 rollback (3.1.0 included). Older hosts use the private release runtime described in
 [deployment](deploy/README.md). The the Slurm controller planners generate
