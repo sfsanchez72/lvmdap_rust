@@ -1,0 +1,17 @@
+# IC 1613 (3489, Rust-binned frame, 97 apertures): LV star cleaning
+# run | with star | subtracted | of them by the template fallback | faint (<= 0.1, left as observed) | not cleaned (warning) | MWERR
+Rust guess | 34 | 27 | 0 | 3 | 4 | OBS+FGVAR
+Rust template | 34 | 32 | 0 | 0 | 2 | OBS+FGVAR+STAR
+Python control (fac00ed) | 34 | 27 | 0 | 3 | 4 | OBS+FGVAR
+Python control2 (ab624ab) | 34 | 32 | 0 | 0 | 2 | OBS+FGVAR+STAR
+
+# Rust guess vs Python control (same YAML and seed, independent runs)
+equal flags of 97: gaia_mw_star 97, cleaned 97, gaia_clean_warning 97
+gaia_frac in the star apertures: median |diff| 2.83e-05, max 0.000829
+Halpha_6562.85 NP flux in the star apertures, Rust/Python - 1: median -0.0003, rms 0.3903
+Hbeta_4861.36 NP flux in the star apertures, Rust/Python - 1: median +0.0001, rms 0.1288
+
+# Rust guess vs Rust template (same first pass): star apertures cleaned by either rule
+Halpha_6562.85 NP flux, guess/template - 1: median -0.0002, 16-84% -0.6580 +0.0921, n 32
+Hbeta_4861.36 NP flux, guess/template - 1: median -0.1163, 16-84% -0.7709 +0.1269, n 33
+Halpha_6562.85 NP flux in the apertures without a star, guess/template - 1: max |.| 1.92e+00

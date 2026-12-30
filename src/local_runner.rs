@@ -130,6 +130,57 @@ impl TempDir {
 }
 impl Drop for TempDir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
 
+/// `_stellar_sigma_settings` of dap_core (c5c79ca) on a `stellar_sigma` value: None (unset or null) keeps `sigma`,
+/// otherwise the four floats [start, step, min, max]. Not gated by a feature, so `lvm-dap-run` can validate it.
+pub fn stellar_sigma_values(stellar_sigma: Option<&crate::pyyaml_dump::PyVal>) -> Result<Option<[f64; 4]>, String> {
+    use crate::pyyaml_dump::PyVal;
+    let Some(values) = stellar_sigma else { return Ok(None) };
+    let four = "ValueError: stellar_sigma needs four numbers: start, step, min, max";
+    // `[float(value) for value in values]`: lists and tuples by element, strings by character
+    let items: Vec<PyVal> = match values {
+        PyVal::None => return Ok(None),
+        PyVal::List(l) | PyVal::Tuple(l) => l.clone(),
+        PyVal::Str(t) => t.chars().map(|c| PyVal::Str(c.to_string())).collect(),
+        PyVal::Dict(_) | PyVal::Other(_) => return Err("Unsupported: stellar_sigma given as a mapping or object".into()),
+        _ => return Err(four.into()),
+    };
+    let mut v = Vec::with_capacity(items.len());
+    for it in &items {
+        // Python float(); any TypeError or ValueError becomes the four-numbers error
+        let x = match it {
+            PyVal::Float(f) | PyVal::NpFloat64(f) => Some(*f),
+            PyVal::Int(i) | PyVal::NpInt64(i) => Some(*i as f64),
+            PyVal::Bool(b) | PyVal::NpBool(b) => Some(*b as i64 as f64),
+            PyVal::Str(s) => crate::dap_models::py_float(s),
+            PyVal::Other(_) => return Err("Unsupported: float() of an arbitrary object".into()),
+            _ => None,
+        };
+        match x { Some(x) => v.push(x), None => return Err(four.into()) }
+    }
+    if v.len() != 4 || !v.iter().all(|x| x.is_finite()) || v[1] < 0.0 || !(0.0 <= v[2] && v[2] <= v[0] && v[0] <= v[3]) {
+        return Err("ValueError: stellar_sigma needs start, step, min, max with 0 <= min <= start <= max".into());
+    }
+    Ok(Some([v[0], v[1], v[2], v[3]]))
+}
+
+/// Rust only (owner 2026-12-30): sets `stellar_sigma` from `stellar_sigma_<kind>` (kind `cloud`; the function also
+/// accepts other kinds for tests) when
+/// `stellar_sigma` is null or absent and `stellar_sigma_<kind>` is set, and opens a null
+/// `stellar_grid_self_sigma_range` to its upper limit. Returns whether the YAML changed.
+pub fn stellar_sigma_by_pointing(d: &mut Vec<(crate::pyyaml_dump::PyVal, crate::pyyaml_dump::PyVal)>, kind: &str) -> Result<bool, String> {
+    use crate::pyyaml_dump::PyVal as P;
+    let unset = |d: &[(P, P)], k: &str| matches!(dict_get(d, k), None | Some(P::None));
+    let key = format!("stellar_sigma_{kind}");
+    if !unset(d, "stellar_sigma") || unset(d, &key) { return Ok(false); }
+    let v = dict_get(d, &key).unwrap().clone();
+    let high = stellar_sigma_values(Some(&v)).map_err(|e| format!("{key}: {e}"))?.map_or(f64::NAN, |s| s[3]);
+    dict_set(d, "stellar_sigma", v.clone());
+    if unset(d, "stellar_grid_self_sigma_range") { dict_set(d, "stellar_grid_self_sigma_range", P::Float(high)); }
+    println!("# Stellar sigma* by pointing ({kind}): stellar_sigma = {}, grid sigma* half width {}",
+             crate::pyyaml_dump::py_str(&v)?, crate::pyyaml_dump::py_str(dict_get(d, "stellar_grid_self_sigma_range").unwrap())?);
+    Ok(true)
+}
+
 /// `local_runner.run_prepared(...)`. `bin_dir` is `Path(sys.executable).parent` of the Python original (the
 /// directory of the DAP commands); `seed_catalog` is `pointing_type.SEED_CATALOG`.
 #[allow(clippy::too_many_arguments)]
@@ -148,8 +199,18 @@ pub fn run_prepared(lvm_file: &str, label: &str, target_yaml: &Path, output: &Pa
     if cloud { dict_set(d, "gaia_star_cleaning", P::Bool(true)); }
     let note = pointing_note.filter(|v| truthy(v));
     if let Some(n) = note { dict_set(d, "pointing_note", n.clone()); }
-    if cloud || note.is_some() {
+    // Rust only (owner 2026-12-30, not in Python local_runner): stellar sigma* limit of the Magellanic Cloud
+    // pointings. When the YAML leaves `stellar_sigma` null, they take `stellar_sigma_cloud`; Milky Way pointings
+    // keep `sigma` (30 km/s in the survey YAML). The grid half width in sigma* (`stellar_grid_self_sigma_range`,
+    // when null) opens to the upper limit. The gas width limit stays sigma[3]. A null or absent
+    // `stellar_sigma_cloud` leaves the YAML unchanged.
+    // Local Volume galaxies are not set here: their refit (lvm-dap-clean-st-mw) already widens `sigma` to
+    // [sigma[0], 10, sigma[2], 300] for stars and gas, and a first-pass `stellar_sigma` would cap the stars there.
+    let sigma_by_pointing = if cloud { stellar_sigma_by_pointing(d, "cloud")? } else { false };
+    if cloud || note.is_some() || sigma_by_pointing {
         crate::yaml_edit::local_runner_write_yaml(&ps(&target_yaml), &config)?;
+    }
+    if cloud || note.is_some() {
         lv = false;
     }
     let mut header = None;
@@ -514,5 +575,42 @@ pub fn local_runner_main(prog: &str, argv: &[String], root: &Path, bin_dir: &Pat
         Ok(Ok(code)) => MainResult::Return(code),
         Ok(Err(exit)) => exit,
         Err(e) => MainResult::Exception(e),
+    }
+}
+
+#[cfg(test)]
+mod stellar_sigma_by_pointing_tests {
+    use super::*;
+    use crate::pyyaml_dump::PyVal as P;
+
+    fn yaml(stellar: P, range: P) -> Vec<(P, P)> {
+        let l = |v: &[f64]| P::List(v.iter().map(|&x| P::Float(x)).collect());
+        vec![(P::Str("sigma".into()), l(&[1.0, 5.0, 0.1, 30.0])), (P::Str("stellar_sigma".into()), stellar),
+             (P::Str("stellar_grid_self_sigma_range".into()), range),
+             (P::Str("stellar_sigma_lv".into()), l(&[30.0, 10.0, 0.1, 150.0])),
+             (P::Str("stellar_sigma_cloud".into()), l(&[30.0, 10.0, 0.1, 90.0]))]
+    }
+
+    #[test]
+    fn lv_and_cloud_limits_and_explicit_values_win() {
+        let get = |d: &[(P, P)], k: &str| dict_get(d, k).cloned();
+        let mut d = yaml(P::None, P::None);
+        assert!(stellar_sigma_by_pointing(&mut d, "lv").unwrap());
+        assert_eq!(crate::pyyaml_dump::py_str(&get(&d, "stellar_sigma").unwrap()).unwrap(), "[30.0, 10.0, 0.1, 150.0]");
+        assert!(matches!(get(&d, "stellar_grid_self_sigma_range"), Some(P::Float(x)) if x == 150.0));
+        assert!(matches!(get(&d, "sigma"), Some(P::List(l)) if matches!(l[3], P::Float(x) if x == 30.0)));
+        let mut d = yaml(P::None, P::Int(40));
+        assert!(stellar_sigma_by_pointing(&mut d, "cloud").unwrap());
+        assert!(matches!(get(&d, "stellar_grid_self_sigma_range"), Some(P::Int(40))));
+        // an explicit stellar_sigma is kept
+        let mut d = yaml(P::List(vec![P::Int(10), P::Int(5), P::Float(0.1), P::Int(60)]), P::None);
+        assert!(!stellar_sigma_by_pointing(&mut d, "lv").unwrap());
+        assert!(matches!(get(&d, "stellar_grid_self_sigma_range"), Some(P::None)));
+        // a null per-type entry leaves the YAML unchanged; an invalid one is an error
+        let mut d = yaml(P::None, P::None);
+        dict_set(&mut d, "stellar_sigma_lv", P::None);
+        assert!(!stellar_sigma_by_pointing(&mut d, "lv").unwrap());
+        dict_set(&mut d, "stellar_sigma_lv", P::List(vec![P::Int(30), P::Int(10), P::Int(200), P::Int(150)]));
+        assert!(stellar_sigma_by_pointing(&mut d, "lv").unwrap_err().starts_with("stellar_sigma_lv: ValueError"));
     }
 }

@@ -23,6 +23,11 @@ pub struct PtInput {
     pub gaia_mw_star: Option<Vec<bool>>,
     pub cleaned: Option<Vec<bool>>,
     pub gaia_clean_warning: Option<Vec<i16>>,
+    /// `pt['fiberid']` and `pt['gaia_frac']` (fac00ed: the first-pass star guess fraction).
+    pub fiberid: Option<Vec<i64>>,
+    pub gaia_frac: Option<Vec<f64>>,
+    /// Rust only: 0 not cleaned, 1 first-pass guess, 2 template fit (fallback for bad neighbour fits).
+    pub clean_method: Option<Vec<i16>>,
 }
 
 /// A float image plane stack in its NumPy dtype (C order).
@@ -279,7 +284,7 @@ fn update_extend(hdus: &mut [Hdu]) -> Result<(), String> {
 pub fn archive_mw_component(source: &Path, dap_path: &Path, model_path: &Path, component: i64, pt: &PtInput,
                             observed: &[f64], mw_model: &Plane, nwave: usize, model_rows: &[bool],
                             source_model_header: &Header, foreground_tables: &[(String, Vec<(String, OutCol)>)],
-                            precision: i64, scale: f64, now: f64) -> Result<(), String> {
+                            precision: i64, scale: f64, now: f64, star_model: Option<&[f64]>) -> Result<(), String> {
     let component_suffix = format!("_C{component:02}");
     let model_name = "gas_model_best_C02";
     let first_ids = &pt.id;
@@ -358,11 +363,17 @@ pub fn archive_mw_component(source: &Path, dap_path: &Path, model_path: &Path, c
                 if contains(&dap, &name) { return Err(format!("ValueError: LV refit already contains {name}")); }
                 set(&mut h, "MW", Value::Bool(true), None)?;
                 set(&mut h, "MWMETH", Value::Str("REMEASURED".into()), Some("Gas fit to the subtracted MW plane"))?;
-                set(&mut h, "MWERR", Value::Str("OBS+FGVAR+STAR".into()), Some("Observed, MW and Gaia-star variance"))?;
+                // `lv_star_cleaning_method: template` (no guess gaia_frac): the star error is in the variance, as in 3.2.0
+                if pt.gaia_frac.is_none() || pt.clean_method.as_ref().is_some_and(|m| m.contains(&2)) {
+                    set(&mut h, "MWERR", Value::Str("OBS+FGVAR+STAR".into()), Some("Observed, MW and Gaia-star variance"))?;
+                } else {
+                    set(&mut h, "MWERR", Value::Str("OBS+FGVAR".into()), Some("Observed and MW-model variance"))?;
+                }
                 set(&mut h, "MWEWREF", Value::Str("FIRSTPASS".into()), Some("First-pass stellar model"))?;
                 set(&mut h, "MWFSCALE", Value::Float(scale), Some("MODEL flux density to DAP fit units"))?;
                 add_history(&mut h, "Fits use unmasked samples with positive cleaned variance.")?;
-                add_history(&mut h, "Observed, MW-model and Gaia-star errors added in quadrature.")?;
+                add_history(&mut h, if pt.gaia_frac.is_none() || pt.clean_method.as_ref().is_some_and(|m| m.contains(&2)) { "Observed, MW-model and Gaia-star errors added in quadrature." }
+                                   else { "Observed and MW-model errors added in quadrature." })?;
                 dap.push(crate::output_precision::cast_output_table(&(h, d), precision)?);
             }
         }
@@ -384,8 +395,39 @@ pub fn archive_mw_component(source: &Path, dap_path: &Path, model_path: &Path, c
     flags.push(("cleaned", "L", a, b));
     let w = pt.gaia_clean_warning.as_ref().ok_or("KeyError: 'gaia_clean_warning'")?;
     flags.push(("gaia_clean_warning", "I", order.iter().map(|&i| w[i] as f64).collect(), order.iter().map(|&i| w[i] != 0).collect()));
+    if let Some(gf) = pt.gaia_frac.as_ref() {
+        flags.push(("gaia_frac", "D", order.iter().map(|&i| gf[i]).collect(), order.iter().map(|&i| gf[i] != 0.0).collect()));
+    }
+    if let Some(m) = pt.clean_method.as_ref() {
+        flags.push(("gaia_clean_method", "I", order.iter().map(|&i| m[i] as f64).collect(), order.iter().map(|&i| m[i] != 0).collect()));
+    }
     pt_columns(&mut state, &flags)?;
     dap[pt_index] = pt_finish(state)?;
+    // Owner 2026-12-20 (fac00ed): gaia_frac from the first-pass star guess, also in GAIA_FIBER (matched by fiberid,
+    // NaN for a fibre absent from the PT).
+    if let (Some(gf), Some(k)) = (pt.gaia_frac.as_ref(), dap.iter().enumerate().position(|(k, h)| extname(&h.0, k) == "GAIA_FIBER")) {
+        let (row, nrows, cols) = table_columns(&dap[k].0)?;
+        if let Some(c) = cols.iter().find(|c| c.name == "gaia_frac") {
+            if c.values.iter().any(|(n, _)| n == "TZERO" || n == "TSCAL") { return Err("Unsupported: scaled GAIA_FIBER gaia_frac".into()); }
+            let ids = pt.fiberid.as_ref().ok_or("KeyError: 'fiberid'")?;
+            let mut guess_frac: HashMap<i64, f64> = HashMap::new();
+            for (f, v) in ids.iter().zip(gf) { guess_frac.insert(*f, *v); }
+            let table = crate::pt_tables::read_bintable(&dap[k].0, &dap[k].1, "GAIA_FIBER")?;
+            let fib = match table.iter().find(|c| c.0 == "fiberid").map(|c| &c.1) {
+                Some(crate::pt_tables::GCol::Int(v, _)) => v.clone(),
+                Some(_) => return Err("Unsupported: non-integer GAIA_FIBER fiberid".into()),
+                None => return Err("KeyError: 'fiberid'".into()),
+            };
+            let t = c.tform();
+            let (off, w) = (c.offset(), c.width());
+            for r in 0..nrows {
+                let v = guess_frac.get(&fib[r]).copied().unwrap_or(f64::NAN);
+                let b = cell_bytes(&t, v, v != 0.0)?;
+                if b.len() != w { return Err("Unsupported: GAIA_FIBER gaia_frac width".into()); }
+                dap[k].1[r * row + off..r * row + off + w].copy_from_slice(&b);
+            }
+        }
+    }
 
     // MODEL
     let (mh, mraw) = &model[0];
@@ -431,6 +473,21 @@ pub fn archive_mw_component(source: &Path, dap_path: &Path, model_path: &Path, c
         for w in 0..nwave {
             let v = observed[r * nwave + w];
             data[org * plane + j * nwave + w] = if wide { v } else { v as f32 as f64 };
+        }
+    }
+    if let Some(star) = star_model {
+        // Owner 2026-12-20 (fac00ed): the refit continuum model plus the subtracted Gaia stars, before res_joint_spec.
+        if star.len() != plane { return Err("Unsupported: star model shape".into()); }
+        for name in ["model_spec", "mod_joint_spec"] {
+            if let Some(&p) = planes.get(&Some(name.to_string())) {
+                for (j, &r) in order.iter().enumerate() {
+                    for w in 0..nwave {
+                        let d = &mut data[p * plane + j * nwave + w];
+                        let v = *d + star[r * nwave + w];
+                        *d = if wide { v } else { v as f32 as f64 };
+                    }
+                }
+            }
         }
     }
     if let (Some(res), Some(joint)) = (res, joint) {

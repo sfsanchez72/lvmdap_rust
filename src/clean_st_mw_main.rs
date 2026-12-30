@@ -357,48 +357,119 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     let cache_dir = crate::local_runner::py_expanduser(&cache_dir, env.environ)?;
     let cat_path = format!("{}/{}", crate::local_runner::py_path_str(&cache_dir), pystr(&cache_name)?);
     let Some(stars) = crate::gaia_live::cached(&cat_path, &pystr(&cache_query)?)? else { return Err(perror(&format!("No matching Gaia catalog in {cat_path}"))) };
-    let rest: Vec<f32> = crate::lines::read_tab_el(&pystr(info.get("emission_lines_file_long").ok_or("KeyError: 'emission_lines_file_long'")?)?)
-        .map_err(|e| e.to_string())?.iter().map(|r| r.wl).collect();
-    let mw_col = format!("vel_Halpha_6562.85_best_C{component:02}");
-    let mw_redshift: Vec<f64> = match measurements.names.iter().position(|n| *n == mw_col) {
-        Some(k) => measurements.cols[k].as_float().ok_or("Unsupported: non-numeric MW velocity")?.iter().map(|v| v / C_KMS).collect(),
-        None => vec![f64::NAN; nrow],
+    // Rust option (owner 2026-12-30): `lv_star_cleaning_method` chooses the star cleaning of the LV refit:
+    // `guess` (default, Python fac00ed: first-pass stellar models) or `template` (Rust 3.2.0 and Python before
+    // fac00ed: RSP template fit with the Gaia parameters, star error added).
+    let lv_method = match dict_get(&yaml_config, "lv_star_cleaning_method") {
+        None | Some(PyVal::None) => "guess".to_string(),
+        Some(PyVal::Str(m)) if m == "guess" || m == "template" => m.clone(),
+        Some(o) => return Err(format!("ValueError: lv_star_cleaning_method must be guess or template, not {}", pystr(o)?).into()),
     };
-    let mw_prior = match info.get("gas_prior_redshift") {
-        None | Some(PyVal::None) => match info.get("redshift") { Some(PyVal::List(l)) => py_float(&l[0])?, _ => return Err("KeyError: 'redshift'".into()) },
-        Some(v) => py_float(v)?,
-    };
-    let emission_mask = |i: usize| -> Vec<bool> {
-        let gz = if halpha_velocity[i].is_finite() { halpha_velocity[i] / C_KMS } else { z };
-        let mut m = crate::multicomp::catalogue_prior_mask(&wave, &lsf64[i], &rest, gz);
-        let m2 = crate::multicomp::catalogue_prior_mask(&wave, &lsf64[i], &rest, z);
-        let mz = if mw_redshift[i].is_finite() { mw_redshift[i] } else { mw_prior };
-        let m3 = crate::multicomp::catalogue_prior_mask(&wave, &lsf64[i], &rest, mz);
-        for k in 0..m.len() { m[k] = m[k] || m2[k] || m3[k]; }
-        m
-    };
+    let pt_ra = gcol_f(gcol(&pt, "ra").ok_or("KeyError: 'ra'")?);
+    let pt_dec = gcol_f(gcol(&pt, "dec").ok_or("KeyError: 'dec'")?);
+    let fib_col = gcol(&pt, "fiberid").ok_or("KeyError: 'fiberid'")?;
+    let fib_dtype = fib_col.dtype();
+    let fiberid: Vec<i64> = match fib_col { GCol::Int(v, _) => v.clone(), _ => return Err("Unsupported: non-integer fiberid".into()) };
     let catalog = crate::gaia_star_clean::GaiaCatalog {
         ra: crate::gaia_star_clean::rows_values(&stars, "ra")?, dec: crate::gaia_star_clean::rows_values(&stars, "dec")?,
         parallax: crate::gaia_star_clean::rows_values(&stars, "parallax")?, parallax_error: crate::gaia_star_clean::rows_values(&stars, "parallax_error")?,
         teff: crate::gaia_star_clean::rows_values(&stars, "teff_gspphot")?, logg: crate::gaia_star_clean::rows_values(&stars, "logg_gspphot")?,
         azero: crate::gaia_star_clean::rows_values(&stars, "azero_gspphot")?,
     };
-    let fib_col = gcol(&pt, "fiberid").ok_or("KeyError: 'fiberid'")?;
-    let fib_dtype = fib_col.dtype();
-    let fiberid: Vec<i64> = match fib_col { GCol::Int(v, _) => v.clone(), _ => return Err("Unsupported: non-integer fiberid".into()) };
-    let pt_ra = gcol_f(gcol(&pt, "ra").ok_or("KeyError: 'ra'")?);
-    let pt_dec = gcol_f(gcol(&pt, "dec").ok_or("KeyError: 'dec'")?);
-    let rsp_file = pystr(info.get("rsp_file").ok_or("KeyError: 'rsp_file'")?)?;
-    let verbose = info.get("verbose").map(truthy).unwrap_or(false);
-    let etc = env.root.join("lvmdap/etc");
-    let mut cout = String::new();
-    let cr = crate::gaia_star_clean::clean_gaia_star_fibers(&original, &catalog, &fiberid, &fib_dtype, &pt_ra, &pt_dec, &mut flux, &mut error, &bad, seeing,
-                                                           "subtract", &wave, &rsp_file, &emission_mask, verbose, &etc, &mut cout);
-    print!("{cout}");
-    let (_, clean_cols) = cr?;
-    pt.push(("gaia_mw_star".into(), GCol::Bool(clean_cols.gaia_mw_star.clone())));
-    pt.push(("cleaned".into(), GCol::Bool(clean_cols.cleaned.clone())));
-    pt.push(("gaia_clean_warning".into(), GCol::Int(clean_cols.gaia_clean_warning.iter().map(|&x| x as i64).collect(), "int16")));
+    // The template fit of Rust 3.2.0 / Python before fac00ed (`clean_gaia_star_fibers(method='subtract')`), on the
+    // fibres in `only` (None: all).
+    let template = |flux: &mut [Vec<f64>], error: &mut [Vec<f64>], only: Option<&[bool]>| -> Result<crate::gaia_star_clean::CleanColumns, String> {
+        let rest: Vec<f32> = crate::lines::read_tab_el(&pystr(info.get("emission_lines_file_long").ok_or("KeyError: 'emission_lines_file_long'")?)?)
+            .map_err(|e| e.to_string())?.iter().map(|r| r.wl).collect();
+        let mw_col = format!("vel_Halpha_6562.85_best_C{component:02}");
+        let mw_redshift: Vec<f64> = match measurements.names.iter().position(|n| *n == mw_col) {
+            Some(k) => measurements.cols[k].as_float().ok_or("Unsupported: non-numeric MW velocity")?.iter().map(|v| v / C_KMS).collect(),
+            None => vec![f64::NAN; nrow],
+        };
+        let mw_prior = match info.get("gas_prior_redshift") {
+            None | Some(PyVal::None) => match info.get("redshift") { Some(PyVal::List(l)) => py_float(&l[0])?, _ => return Err("KeyError: 'redshift'".into()) },
+            Some(v) => py_float(v)?,
+        };
+        let emission_mask = |i: usize| -> Vec<bool> {
+            let gz = if halpha_velocity[i].is_finite() { halpha_velocity[i] / C_KMS } else { z };
+            let mut m = crate::multicomp::catalogue_prior_mask(&wave, &lsf64[i], &rest, gz);
+            let m2 = crate::multicomp::catalogue_prior_mask(&wave, &lsf64[i], &rest, z);
+            let mz = if mw_redshift[i].is_finite() { mw_redshift[i] } else { mw_prior };
+            let m3 = crate::multicomp::catalogue_prior_mask(&wave, &lsf64[i], &rest, mz);
+            for k in 0..m.len() { m[k] = m[k] || m2[k] || m3[k]; }
+            m
+        };
+        let rsp_file = pystr(info.get("rsp_file").ok_or("KeyError: 'rsp_file'")?)?;
+        let verbose = info.get("verbose").map(truthy).unwrap_or(false);
+        let etc = env.root.join("lvmdap/etc");
+        let mut cout = String::new();
+        let cr = crate::gaia_star_clean::clean_gaia_star_fibers_only(&original, &catalog, &fiberid, &fib_dtype, &pt_ra, &pt_dec, flux, error, &bad, seeing,
+                                                                    "subtract", &wave, &rsp_file, &emission_mask, verbose, &etc, &mut cout, only);
+        print!("{cout}");
+        Ok(cr?.1)
+    };
+    let (clean_cols, star_model, gaia_frac, clean_method) = if lv_method == "template" {
+        let clean_cols = template(&mut flux, &mut error, None)?;
+        pt.push(("gaia_mw_star".into(), GCol::Bool(clean_cols.gaia_mw_star.clone())));
+        pt.push(("cleaned".into(), GCol::Bool(clean_cols.cleaned.clone())));
+        pt.push(("gaia_clean_warning".into(), GCol::Int(clean_cols.gaia_clean_warning.iter().map(|&x| x as i64).collect(), "int16")));
+        (clean_cols, None, None, None)
+    } else {
+        // Owner 2026-12-20 (sdss/lvmdap fac00ed): the star guess comes from the first-pass stellar models.
+        let catalogue_frac = gcol_f(gcol(&pt, "gaia_frac").ok_or("KeyError: 'gaia_frac'")?);
+        let min_frac = match dict_get(&yaml_config, "lv_star_min_gaia_frac") { None => 0.1, Some(v) => crate::py_ns::py_float(v)? };
+        // Optional (owner 2026-12-30, off by default as in Python 7bb40c3): a fibre whose star-free neighbours have a bad
+        // first-pass fit (median MIN_CHISQ of the RSP table above lv_star_guess_chi2_factor x the frame median) takes the
+        // template fit instead.
+        let factor = match dict_get(&yaml_config, "lv_star_guess_chi2_factor") { None | Some(PyVal::None) => None,
+                                                                                 Some(v) => Some(crate::py_ns::py_float(v)?) };
+        let chi2: Option<Vec<f64>> = match factor {
+            None => None,
+            Some(_) => {
+                let k_rsp = ext("RSP")?;
+                let rsp = read_bintable(&raw[k_rsp].0, &raw[k_rsp].1, "RSP")?;
+                let rid = gcol_str(gcol(&rsp, "id").ok_or("KeyError: 'id'")?);
+                let rc = gcol_f(gcol(&rsp, "MIN_CHISQ").ok_or("KeyError: 'MIN_CHISQ'")?);
+                let at: std::collections::HashMap<&str, f64> = rid.iter().map(|s| s.as_str()).zip(rc.iter().copied()).collect();
+                Some(pt_id.iter().map(|k| at.get(k.as_str()).copied().unwrap_or(f64::NAN)).collect())
+            }
+        };
+        let threshold = match (&chi2, factor) {
+            (Some(c), Some(f)) => {
+                let finite: Vec<f64> = c.iter().copied().filter(|x| x.is_finite()).collect();
+                f * if finite.is_empty() { f64::NAN } else { crate::npcompat::np_median(&finite) }
+            }
+            _ => f64::NAN,
+        };
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let (mut star_model, mut clean_cols, mut gaia_frac, fallback) = crate::gaia_star_clean::subtract_star_guess(
+            &original, &catalog, &fiberid, &pt_ra, &pt_dec, &catalogue_frac, &mut flux, &stellar, seeing, 3, min_frac,
+            chi2.as_deref().map(|c| (c, threshold)))?;
+        let mut method: Vec<i16> = (0..nrow).map(|i| if clean_cols.cleaned[i] { 1 } else { 0 }).collect();
+        if fallback.iter().any(|&f| f) {
+            let before: Vec<Vec<f64>> = flux.clone();
+            let t = template(&mut flux, &mut error, Some(&fallback))?;
+            for i in (0..nrow).filter(|&i| fallback[i]) {
+                clean_cols.cleaned[i] = t.cleaned[i];
+                clean_cols.gaia_clean_warning[i] = t.gaia_clean_warning[i];
+                if t.cleaned[i] {
+                    method[i] = 2;
+                    for k in 0..nw { star_model[i][k] = before[i][k] - flux[i][k]; }
+                    let total = crate::npcompat::np_sum(&(0..nw).map(|k| if stellar[i][k].is_finite() { stellar[i][k] } else { 0.0 }).collect::<Vec<_>>());
+                    let g = crate::npcompat::np_sum(&(0..nw).map(|k| if star_model[i][k].is_finite() { star_model[i][k] } else { 0.0 }).collect::<Vec<_>>());
+                    gaia_frac[i] = if total > 0.0 { g / total } else { f64::NAN };
+                }
+            }
+        }
+        let pt_set = |pt: &mut Vec<(String, GCol)>, name: &str, col: GCol| match pt.iter_mut().find(|c| c.0 == name) {
+            Some(c) => c.1 = col, None => pt.push((name.into(), col)) };
+        pt_set(&mut pt, "gaia_mw_star", GCol::Bool(clean_cols.gaia_mw_star.clone()));
+        pt_set(&mut pt, "cleaned", GCol::Bool(clean_cols.cleaned.clone()));
+        pt_set(&mut pt, "gaia_clean_warning", GCol::Int(clean_cols.gaia_clean_warning.iter().map(|&x| x as i64).collect(), "int16"));
+        pt_set(&mut pt, "gaia_frac", GCol::F64(gaia_frac.clone(), "float64"));
+        pt_set(&mut pt, "gaia_clean_method", GCol::Int(method.iter().map(|&x| x as i64).collect(), "int16"));
+        (clean_cols, Some(star_model), Some(gaia_frac), Some(method))
+    };
     for i in 0..nrow { for k in 0..nw { if bad[i][k] { flux[i][k] = f64::NAN; error[i][k] = f64::NAN; } } }
 
     let mut minfo = info.clone();
@@ -462,14 +533,16 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     };
     let precision = crate::recipe_ports::resolve_output_precision(prec)?;
     let pt_in = crate::mw_archive::PtInput { id: pt_id.clone(), gaia_mw_star: Some(clean_cols.gaia_mw_star.clone()), cleaned: Some(clean_cols.cleaned.clone()),
-                                             gaia_clean_warning: Some(clean_cols.gaia_clean_warning.clone()) };
+                                             gaia_clean_warning: Some(clean_cols.gaia_clean_warning.clone()),
+                                             fiberid: Some(fiberid.clone()), gaia_frac: gaia_frac.clone(), clean_method: clean_method.clone() };
+    let star_flat: Option<Vec<f64>> = star_model.as_ref().map(|m| m.iter().flatten().copied().collect());
     let plane_out = if mw_f32 { crate::mw_archive::Plane::F32(flat(&mw_model).iter().map(|&x| x as f32).collect()) } else { crate::mw_archive::Plane::F64(flat(&mw_model)) };
     let fg: Vec<(String, Vec<(String, crate::fits_table::OutCol)>)> = vec![
         ("NP".into(), crate::dap_conf::out_cols(&tables.np)), ("PM".into(), crate::dap_conf::out_cols(&tables.pm)),
         ("PEK".into(), crate::dap_conf::out_cols(&tables.pek)), ("BEST".into(), crate::dap_conf::out_cols(&tables.best)),
     ];
     crate::mw_archive::archive_mw_component(&dap_file, &out_dir.join(format!("{label}.dap{rsuf}")), &out_dir.join(format!("{label}.model{rsuf}")), component,
-                                            &pt_in, &flat(&observed), &plane_out, nw, &model_rows, &model_header, &fg, precision, scale, env.now)?;
+                                            &pt_in, &flat(&observed), &plane_out, nw, &model_rows, &model_header, &fg, precision, scale, env.now, star_flat.as_deref())?;
     let do_plots = match dict_get(&yaml_config, "do_plots") { None => 0, Some(v) => py_int(v)? };
     if do_plots == 1 {
         let fig_type = match dict_get(&yaml_config, "out_plot_format") { None => "png".to_string(), Some(PyVal::Str(s)) => s.clone(),

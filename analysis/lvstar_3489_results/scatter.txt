@@ -1,0 +1,10 @@
+# IC 1613 (3489 binned): Rust 3.2.1 guess (fallback off) vs Python control (fac00ed) and vs Rust template
+Halpha_6562.85 Rust - Python in sigma: all 97 median |.| 0.002, 95% 0.24; star apertures median |.| 0.011, max 5.66
+Halpha_6562.85 guess - template in sigma, cleaned apertures (n=33): median |.| 0.137, 84% 1.35; no-star apertures median |.| 0.029
+Hbeta_4861.36 Rust - Python in sigma: all 97 median |.| 0.001, 95% 0.10; star apertures median |.| 0.007, max 1.47
+Hbeta_4861.36 guess - template in sigma, cleaned apertures (n=33): median |.| 0.285, 84% 1.17; no-star apertures median |.| 0.003
+residual scatter 5000-9000 A (1.4826 MAD), template / guess, 26 apertures cleaned by both: median 0.999, 16-84% 0.991 1.009, template larger in 10
+  fiber 73: template / guess 0.990
+  fiber 76: template / guess 1.299
+  fiber 79: template / guess 0.987
+  fiber 82: template / guess 0.998

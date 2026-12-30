@@ -779,7 +779,8 @@ pub fn adopt_args(ns: &Ns, argv0: &str) -> Result<crate::rss_adopt_fit::AdoptArg
     };
     let fs = pair_f(ns, "flux_scale")?;
     let fit = RssFitArgs {
-        redshift, sigma: list4(ns, "sigma")?, av: list4(ns, "AV")?, rsp_file: path("rsp_file")?, rsp_nl_file: opt_path("rsp_nl_file")?,
+        redshift, sigma: list4(ns, "sigma")?,
+        stellar_sigma: ns.get("stellar_sigma").filter(|v| !matches!(v, PyVal::None)).cloned(), av: list4(ns, "AV")?, rsp_file: path("rsp_file")?, rsp_nl_file: opt_path("rsp_nl_file")?,
         config_file: path("config_file")?, lvmdap_dir: opt_str(ns, "lvmdap_dir")?, w_range: pair_f(ns, "w_range")?,
         w_range_nl: pair_f(ns, "w_range_nl")?, flux_scale: fs, mask_file: opt_path("mask_file")?,
         emission_lines_file: opt_path("emission_lines_file")?, ignore_gas: crate::py_ns::truthy(ns.attr("ignore_gas")?)?,
@@ -799,7 +800,9 @@ pub fn adopt_args(ns: &Ns, argv0: &str) -> Result<crate::rss_adopt_fit::AdoptArg
         bin_av: crate::py_ns::py_int(ns.attr("bin_AV")?)? as usize, n_mc: opt_i(ns, "N_MC")?, min_matches: opt_f(ns, "min_matches")?,
         stellar_kinematics_method: ns.get("stellar_kinematics_method").map(crate::pyyaml_dump::py_str).transpose()?,
         stellar_ratio_smooth_dw: opt_f(ns, "stellar_ratio_smooth_dw")?, stellar_grid_two_pass: opt_b(ns, "stellar_grid_two_pass")?,
-        stellar_grid_detect_nsigma: opt_f(ns, "stellar_grid_detect_nsigma")?, n_leg: opt_i(ns, "n_leg")?,
+        stellar_grid_detect_nsigma: opt_f(ns, "stellar_grid_detect_nsigma")?,
+        stellar_grid_self_vel_range: ns.get("stellar_grid_self_vel_range").cloned(),
+        stellar_grid_self_sigma_range: ns.get("stellar_grid_self_sigma_range").cloned(), n_leg: opt_i(ns, "n_leg")?,
         smooth_method: ns.get("smooth_method").map(crate::pyyaml_dump::py_str).transpose()?, pm,
         label: ns.get("label").map(crate::pyyaml_dump::py_str).transpose()?,
         output_path: ns.get("output_path").map(crate::pyyaml_dump::py_str).transpose()?,
@@ -978,7 +981,7 @@ pub fn stage_b(a: &mut StageA, d: &StageA2, env: &Env, run_seed: &mut crate::rng
     let mut lv_tracer = LvTracer::default();
     let lv_source = match ns.get("gas_prior_source") { None => String::new(), Some(v) => crate::pyyaml_dump::py_str(v)? };
     if lv_source == "LV" {
-        let method = match ns.get("stellar_kinematics_method") { None => "fit3d".to_string(), Some(v) => crate::pyyaml_dump::py_str(v)? };
+        let method = match ns.get("stellar_kinematics_method") { None => "grid_self".to_string(), Some(v) => crate::pyyaml_dump::py_str(v)? };
         if method.to_lowercase() == "grid_self" {
             ns.set("stellar_kinematics_method", PyVal::Str("grid".into()));
             println!("# Stellar kinematics: LV analysis, grid_self -> grid (brightest-spectrum template)");
@@ -2000,6 +2003,15 @@ pub fn stage_e(a: &mut StageA, d: &mut StageA2, b: &mut StageB, env: &Env, run_s
             let full = match out { AdoptOutput::Full(f) => f, AdoptOutput::Redshift(_) => unreachable!() };
             sps_serial = match full.sps.clone() { Some(s) => s, None => master };
             collect(i, full)?;
+        }
+    }
+    {
+        // Rust only (note of 2026-12-30): Python discards the grid_self lines of its parallel workers, so the
+        // number of directly fitted spectra whose narrow grid failed (first loop kept) is printed here.
+        use std::sync::atomic::Ordering::Relaxed;
+        let (done, failed) = (crate::stellar_grid::GRID_SELF_DONE.swap(0, Relaxed), crate::stellar_grid::GRID_SELF_FAILED.swap(0, Relaxed));
+        if done + failed > 0 {
+            println!("# Stellar GRID_SELF summary: {done} of {} directly fitted spectra on the narrow grid, {failed} failed (first loop kept)", done + failed);
         }
     }
     let mut fin = accs.into_iter().map(|mut x| x.finish()).collect::<Result<Vec<_>, _>>()?.into_iter();

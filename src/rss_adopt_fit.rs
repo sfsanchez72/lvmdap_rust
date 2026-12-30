@@ -80,6 +80,9 @@ pub struct AdoptArgs {
     pub stellar_ratio_smooth_dw: Option<f64>,
     pub stellar_grid_two_pass: Option<bool>,
     pub stellar_grid_detect_nsigma: Option<f64>,
+    /// `getattr(args, 'stellar_grid_self_vel_range', None)` / `..._sigma_range` (raw; None: unset or null).
+    pub stellar_grid_self_vel_range: Option<crate::pyyaml_dump::PyVal>,
+    pub stellar_grid_self_sigma_range: Option<crate::pyyaml_dump::PyVal>,
     pub n_leg: Option<i64>,
     /// `getattr(args, 'smooth_method', 'spline')` (also present in `fit.resid` when set).
     pub smooth_method: Option<String>,
@@ -178,6 +181,8 @@ pub enum AdoptOutput { Redshift(f64), Full(Box<AdoptResult>) }
 
 fn py(m: impl Into<String>) -> RssFitError { RssFitError::Py(m.into()) }
 fn refuse(m: impl Into<String>) -> RssFitError { RssFitError::Unsupported(m.into()) }
+/// A Python exception string as an error; "Unsupported..." strings refuse.
+fn pye(m: String) -> RssFitError { if m.starts_with("Unsupported") { refuse(m) } else { py(m) } }
 
 fn synth(e: SynthError) -> RssFitError {
     match e { SynthError::Unsupported(m) => refuse(m), other => py(format!("{other:?}")) }
@@ -510,7 +515,8 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
     let mut free_z_search = false;
     let mut observed_line_mask: Option<Vec<bool>> = None;
     let mut z_centre = z;
-    let sg = args.fit.sigma;
+    // 2.1.6 c5c79ca: `sigma_centre, ... = _stellar_sigma_settings(args)[:4]` (`stellar_sigma` for the stars)
+    let sg = args.fit.stellar_sigma_settings().map_err(pye)?;
     let none_sigma = || py("TypeError: float() argument must be a string or a real number, not 'NoneType'");
     let (mut sigma_centre, mut sigma_step, mut sigma_min, mut sigma_max) = (sg[0], sg[1], sg[2], sg[3]);
     if direct_kinematics {
@@ -628,7 +634,7 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
 
     struct Kin { z: f64, e_z: f64, sigma: f64, e_sigma: f64 }
     let mut nnls_kin: Option<Kin> = None;
-    let method = args.stellar_kinematics_method.clone().unwrap_or_else(|| "fit3d".into()).to_lowercase();
+    let method = args.stellar_kinematics_method.clone().unwrap_or_else(|| "grid_self".into()).to_lowercase();
     if matches!(method.as_str(), "nnls" | "grid") && direct_kinematics && !adopting {
         let attempt = (|| -> Result<(Kin, f64, bool, bool, Vec<f64>), String> {
             let (_, _, mut s_low, mut s_high) = stellar_sigma_fallback(&settings(&sg));
@@ -792,6 +798,88 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
         match sps_master.as_deref_mut() {
             Some(m) => auto_rsp_elines_rnd_master(rng, m, wl, fit_flux, eflux, &a).map_err(synth)?,
             None => own_sps = Some(auto_rsp_elines_rnd(rng, wl, fit_flux, eflux, &a).map_err(synth)?),
+        }
+        // 2.1.6 c5c79ca (owner 2026-12-30): grid_self outside the Local Volume. The first loop above gives each
+        // directly fitted (bright) spectrum its own template, A_V, v* and sigma*; a narrow (v*, sigma*) grid around
+        // them follows, and FIT3D is repeated with both fixed, starting from a copy of the first-loop synthesis
+        // (the random stream continues). Half widths: YAML stellar_grid_self_{vel,sigma}_range, by default
+        // velocity_tolerance / 5. Any failure keeps the first loop.
+        let grid_half = |v: &Option<crate::pyyaml_dump::PyVal>| -> Result<f64, RssFitError> {
+            match v {
+                None | Some(crate::pyyaml_dump::PyVal::None) => Ok(vt / 5.0),
+                Some(x) => crate::py_ns::py_float(x).map_err(pye),
+            }
+        };
+        let grid_self_range = grid_half(&args.stellar_grid_self_vel_range)?;
+        let grid_self_sigma = grid_half(&args.stellar_grid_self_sigma_range)?;
+        if method == "grid_self" && direct_kinematics && !o.fixed_stellar_redshift {
+            let first: &StellarSynthesis = match own_sps.as_ref() { Some(s) => s, None => sps_master.as_deref().unwrap() };
+            let attempt = (|| -> Result<(crate::stellar_grid::GridResult, f64, f64), String> {
+                let (_, _, s_low, s_high) = stellar_sigma_fallback(&settings(&sg));
+                let grid_bad: Vec<bool> = (0..n).map(|i| bad[i] || cmask.is_some_and(|c| c[i])
+                    || observed_line_mask.as_ref().is_some_and(|m| m[i])).collect();
+                let (first_v, first_s) = (first.best_redshift.f() * C_KMS, first.best_sigma.f());
+                // template: the positive coeffs_ssp_MC times the flux models (as ccf_template_out)
+                let coefficients = &first.mc.coeffs_ssp_mc;
+                let positive: Vec<usize> = (0..coefficients.len()).filter(|&k| coefficients[k].is_finite() && coefficients[k] > 0.0).collect();
+                let template = if positive.is_empty() { None } else {
+                    let m = &first.models;
+                    let nw = m.n_wave;
+                    let fm: Vec<f64> = match &m.flux_models {
+                        crate::pyfits::Pixels::F64(v) => v.clone(),
+                        crate::pyfits::Pixels::F32(v) => v.iter().map(|&x| x as f64).collect(),
+                        _ => return Err("Unsupported: integer RSP flux models".into()),
+                    };
+                    let sub: Vec<f64> = positive.iter().flat_map(|&k| fm[k * nw..(k + 1) * nw].iter().copied()).collect();
+                    let c: Vec<f64> = positive.iter().map(|&k| coefficients[k]).collect();
+                    Some((m.wavelength.clone(), crate::stellar_grid::mm_vec_mat(&c, &sub, positive.len(), nw)))
+                };
+                let w_nl = match args.fit.w_range_nl { (Some(a), Some(b)) => (a, b), _ => return Err("TypeError: float() argument must be a string or a real number, not 'NoneType'".into()) };
+                let z_lo = rs(2, &args).map_err(|_| "IndexError: tuple index out of range".to_string())?.f();
+                let z_hi = rs(3, &args).map_err(|_| "IndexError: tuple index out of range".to_string())?.f();
+                let dw = match args.stellar_ratio_smooth_dw { Some(v) if v != 0.0 => v, _ => 5.0 };
+                let (g, _shifts) = crate::stellar_grid::fit_stellar_kinematics_grid_self(
+                    wl, flux, eflux, lsf, &grid_bad, template.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice())),
+                    first.best_redshift.f(), first_s, first.best_av.f(), w_nl, grid_self_range, Some(grid_self_sigma),
+                    (z_lo, z_hi), (s_low, s_high), dw, 3)?;
+                Ok((g, first_v, first_s))
+            })();
+            let outcome = match attempt {
+                Err(e) => Err(e),
+                Ok((g, first_v, first_s)) => {
+                    let (z_best, sigma_best) = (g.z, g.sigma);
+                    let mut b = a.clone();
+                    b.redshift_set = [Some(PyNum::Float(z_best)), Some(PyNum::Float(0.0)), Some(PyNum::Float(z_best)), Some(PyNum::Float(z_best))];
+                    b.sigma_set = [Some(PyNum::Float(sigma_best)), Some(PyNum::Float(0.0)), Some(PyNum::Float(sigma_best)), Some(PyNum::Float(sigma_best))];
+                    b.strict_sigma_bounds = true;
+                    // `sigma_error_fallback` is never read in the reference (the fixed-sigma branch of
+                    // non_linear_fit_kin raises on the missing cf.losvd_set first; e_sigma = nan), and the grid
+                    // e_sigma replaces it below.
+                    let mut second = crate::fiber_parallel::copy_stellar_fit(first);
+                    match auto_rsp_elines_rnd_master(rng, &mut second, wl, fit_flux, eflux, &b) {
+                        Ok(_) => Ok((g, first_v, first_s, second)),
+                        Err(SynthError::Unsupported(m)) => return Err(refuse(m)),
+                        Err(e) => Err(format!("{e:?}")),
+                    }
+                }
+            };
+            match outcome {
+                Ok((g, first_v, first_s, second)) => {
+                    match own_sps.as_mut() { Some(s) => *s = second, None => *sps_master.as_deref_mut().unwrap() = second }
+                    println!("# Stellar GRID_SELF fiber {i_fib}: v={}+-{} km/s{}, sigma={}+-{} km/s{}; first loop v={}, sigma={}",
+                             pf(g.z * C_KMS, 1), pf(g.e_z * C_KMS, 1), if g.z_at_edge { " (edge)" } else { "" },
+                             pf(g.sigma, 1), pf(g.e_sigma, 1), if g.sigma_at_edge { " (edge)" } else { "" },
+                             pf(first_v, 1), pf(first_s, 1));
+                    nnls_kin = Some(Kin { z: g.z, e_z: g.e_z, sigma: g.sigma, e_sigma: g.e_sigma });
+                    free_z_search = false;
+                    crate::stellar_grid::GRID_SELF_DONE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                Err(e) => {
+                    if e.starts_with("Unsupported") { return Err(refuse(e)); }
+                    println!("# Stellar GRID_SELF fiber {i_fib}: failed ({}); first loop kept", one_line(&e));
+                    crate::stellar_grid::GRID_SELF_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
         }
         let sps: &mut StellarSynthesis = match own_sps.as_mut() { Some(s) => s, None => sps_master.as_deref_mut().unwrap() };
         if let Some(k) = &nnls_kin {

@@ -2,11 +2,24 @@ Validation and deployment
 =========================
 
 Release binaries are installed separately from the Python
-environment. The current release is 3.1.4, installed on all cluster hosts
-under ``~/.local/opt/lvmdap-rust/3.1.4`` with 3.1.3, 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
+environment. The current release is 3.2.1, installed on all cluster hosts
+under ``~/.local/opt/lvmdap-rust/3.2.1`` with 3.1.4, 3.1.3, 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
 bundle includes ``lvm-dap-run``, ``lvm-dap-conf``, ``lvm-dap-clean-st-mw``,
 ``lvm-dap-yaml-set-z``, ``lvm-dap-pointing-type``, ``lvm-dap-sim``,
 ``lvm-dap-3dcube-gen`` and ``lvm-dap-bin-frame``.
+
+Release 3.2.1 follows Python 2.1.6 (sdss/lvmdap fac00ed, 7bb40c3) in the Local Volume refit: the Gaia
+stars are subtracted with the first-pass stellar models (``lv_star_cleaning_method: guess``). The fibre's
+stellar model minus the distance-weighted models of at least three star-free neighbours is subtracted where
+the star exceeds 10% of the flux (``lv_star_min_gaia_frac``). The errors are unchanged and the stars are kept
+in the refit MODEL. ``lv_star_cleaning_method: template`` restores the template fit of 3.2.0. The optional
+``lv_star_guess_chi2_factor`` sends fibres whose neighbours have a bad first-pass fit to the template fit. It
+is off by default: in IC 1613 the template was not better.
+
+Release 3.2.0 adds the ``grid_self`` narrow (v*, sigma*) grid for the directly fitted spectra, the optional
+``stellar_sigma`` of the stars (sdss/lvmdap c5c79ca), and a stellar sigma* limit of 90 km/s that
+``lvm-dap-run`` sets for the Magellanic Cloud pointings (``stellar_sigma_cloud``). The Milky Way pointings
+keep 30 km/s and the Local Volume refit widens sigma to 300 km/s.
 
 Release 3.1.4 follows the corrected Python 2.1.6 (sdss/lvmdap ab624ab) when the
 median continuum of a fibre is negative: only the smooth trend of the adopted

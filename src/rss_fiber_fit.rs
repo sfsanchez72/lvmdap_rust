@@ -45,6 +45,8 @@ pub struct RssFitArgs {
     /// `args.redshift` (the function works on a deep copy).
     pub redshift: Vec<PyNum>,
     pub sigma: [Option<PyNum>; 4],
+    /// `getattr(args, 'stellar_sigma', None)`: the sigma* search of the stars only (None: unset or null).
+    pub stellar_sigma: Option<crate::pyyaml_dump::PyVal>,
     pub av: [Option<PyNum>; 4],
     pub rsp_file: PathBuf,
     pub rsp_nl_file: Option<PathBuf>,
@@ -75,6 +77,24 @@ pub struct RssFitArgs {
     /// The attributes read by `_weighted_continuum_mask` / `_residual_continuum` (smooth_method, n_medium, ...).
     pub resid: ResidArgs,
     pub argv0: String,
+}
+
+impl RssFitArgs {
+    /// `dap_core._stellar_sigma_settings(args)`: the sigma* search (start, step, min, max) of the stars.
+    /// `stellar_sigma` unset or null keeps `sigma`, whose maximum also limits the gas widths. A set value
+    /// must give four finite numbers with step >= 0 and 0 <= min <= start <= max (Python `ValueError`).
+    pub fn stellar_sigma_settings(&self) -> Result<[Option<PyNum>; 4], String> {
+        stellar_sigma_from(&self.sigma, self.stellar_sigma.as_ref())
+    }
+}
+
+/// `_stellar_sigma_settings` on an explicit `sigma` and `stellar_sigma` (None: unset).
+pub fn stellar_sigma_from(sigma: &[Option<PyNum>; 4], stellar_sigma: Option<&crate::pyyaml_dump::PyVal>)
+                          -> Result<[Option<PyNum>; 4], String> {
+    match crate::local_runner::stellar_sigma_values(stellar_sigma)? {
+        None => Ok(*sigma),
+        Some(v) => Ok([Some(PyNum::Float(v[0])), Some(PyNum::Float(v[1])), Some(PyNum::Float(v[2])), Some(PyNum::Float(v[3]))]),
+    }
 }
 
 /// The emission-line catalogue and clusters: (ids as `str(id)`, float64 rest wavelengths).
@@ -266,7 +286,8 @@ fn run(rng: &mut LegacyRandomState, wl: &[f64], flux: &[f64], eflux: &[f64], lsf
     a.elines_mask_file = args.emission_lines_file.clone();
     a.fit_gas = !args.ignore_gas;
     a.redshift_set = [Some(PyNum::Float(z)), Some(rs(1, args)?), Some(PyNum::Float(z_fit_min)), Some(PyNum::Float(z_fit_max))];
-    a.sigma_set = args.sigma;
+    // 2.1.6 c5c79ca: the stellar sigma* search is `stellar_sigma` when set (`_stellar_sigma_settings`)
+    a.sigma_set = args.stellar_sigma_settings().map_err(py)?;
     a.av_set = args.av;
     a.sigma_inst = args.sigma_inst;
     a.plot = Some(o.plot as i64);
@@ -363,4 +384,35 @@ fn run(rng: &mut LegacyRandomState, wl: &[f64], flux: &[f64], eflux: &[f64], lsf
     cols.extend(fe_data.iter().map(|&v| vec![v]));
     crate::dap_tables::create_elines_model_el(wl, &names, &cols, 1, o.dap_fwhm, verbose).map_err(synth)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod stellar_sigma_tests {
+    use super::*;
+    use crate::pyyaml_dump::PyVal;
+
+    // Python tests/test_stellar_ccf.py::test_stellar_sigma_is_for_the_stars_only (the validation part)
+    #[test]
+    fn stellar_sigma_is_for_the_stars_only() {
+        let sigma = [Some(PyNum::Int(1)), Some(PyNum::Int(5)), Some(PyNum::Float(0.1)), Some(PyNum::Int(30))];
+        let set = PyVal::List(vec![PyVal::Int(40), PyVal::Int(10), PyVal::Float(0.1), PyVal::Int(250)]);
+        let got = stellar_sigma_from(&sigma, Some(&set)).unwrap();
+        assert_eq!(got.map(|v| v.unwrap().f()), [40.0, 10.0, 0.1, 250.0]);
+        assert_eq!(stellar_sigma_from(&sigma, None).unwrap(), sigma);
+        assert_eq!(stellar_sigma_from(&sigma, Some(&PyVal::None)).unwrap(), sigma);
+        let wrong = [
+            PyVal::List(vec![PyVal::Int(40), PyVal::Int(10), PyVal::Float(0.1)]),
+            PyVal::List(vec![PyVal::Int(1), PyVal::Int(5), PyVal::Int(10), PyVal::Int(30)]),
+            PyVal::Str("abcd".into()),
+            PyVal::Int(250),
+            PyVal::List(vec![PyVal::Int(40), PyVal::Int(-1), PyVal::Float(0.1), PyVal::Int(250)]),
+            PyVal::List(vec![PyVal::Int(40), PyVal::Int(10), PyVal::Float(0.1), PyVal::Float(f64::INFINITY)]),
+        ];
+        for w in &wrong {
+            assert!(stellar_sigma_from(&sigma, Some(w)).unwrap_err().starts_with("ValueError: stellar_sigma needs"), "{w:?}");
+        }
+        // Python iterates a string by character: "3214" is [3, 2, 1, 4]
+        let quirk = stellar_sigma_from(&sigma, Some(&PyVal::Str("3214".into()))).unwrap();
+        assert_eq!(quirk.map(|v| v.unwrap().f()), [3.0, 2.0, 1.0, 4.0]);
+    }
 }

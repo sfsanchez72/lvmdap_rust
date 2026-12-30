@@ -3317,5 +3317,98 @@ Owner rule of 29 Dec 2026, Python 2.1.6 commit ab624ab (sdss/lvmdap,
   (replay of the fdc7660 references). The rule is never applied with `adopted_model_renorm: false` (2.1.6 replay).
 - Tests: four unit tests mirroring `tests/test_negative_stellar_continuum.py` (unchanged for 0, 1e-3, 2, NaN
   without reading the width; level −2 kept in the window with < 5% of the inverted line at Hδ; NaN samples and
-  constant edges; all-NaN model gives zeros). Frame replay against the Python trend test of 6109 is pending the
-  owner's confirmation of the Python references.
+  constant edges; all-NaN model gives zeros).
+- Replay (30 Dec 2026): release 3.1.4 `lvm-dap-conf` on binned frame 6109 (archive inputs, seed 1797573812, two CPUs,
+  Slurm) against the Python ab624ab reference (`pyref_ab624ab/6109`, 101 of 109 fibres with negative `med_flux`):
+  all 16,904 product columns and all 11 images identical; only the version, date and SHA cards and the INFO
+  configuration strings (paths) differ.
+
+## 2026-12-30 · grid_self narrow stellar grid and stellar_sigma (prepared, unreleased; Python c5c79ca)
+
+- **Source:** provisional Python branch `grid-self-default`, c5c79ca (A: e20c89e + bcdc8cc, B: c5c79ca), not in
+  sdss/lvmdap main. Rust commit 382ca9f; no tag, no deployment (owner's decision pending).
+- **Port:** `stellar_grid::fit_stellar_kinematics_grid_self` and the block after the first FIT3D loop in
+  `rss_adopt_fit.rs`. The order of operations, min/max clipping, edge shifts (at most 3), the second FIT3D call from
+  `copy_stellar_fit` of the first loop with the fiber's random stream continued, and "any failure keeps the first
+  loop" follow the Python code. `RssFitArgs::stellar_sigma_settings` reproduces `_stellar_sigma_settings`, including the
+  character iteration of a string value and the `ValueError` messages. The default `stellar_kinematics_method`
+  is now `grid_self` in both places (fibre fit and LV conversion).
+- **Not ported, on purpose:** `sigma_error_fallback`. In the reference the fixed-sigma branch of
+  `non_linear_fit_kin` reads the missing `cf.losvd_set` and raises first, so `e_sigma` is nan, as Rust already gives;
+  the grid `e_sigma` then replaces it.
+- **Rust only:** `# Stellar GRID_SELF summary: N of M ... K failed` after the bright-fibre stage (Python's parallel
+  workers discard their per-fibre lines; Rust's do too).
+- **Unit tests:** `grid_self_narrow_range_around_first_fit` (13 x 7 grid, no shift), `grid_self_moves_from_the_edge`,
+  `grid_self_errors`, `stellar_sigma_is_for_the_stars_only` (Python test_stellar_grid.py and the validation part of
+  test_stellar_ccf.py; the mock-based CCF tests are covered by the runs below: default method and 1/5 rule in the
+  logs, `fit3d` gives one fit and no GRID_SELF lines).
+- **Simulations** (note of 2026-12-30, cases 3, 4 and one label of case 6; Slurm, 2 CPUs, same run seeds as Python;
+  `analysis/sim_gridself_run.sh`, results in `analysis/sim_gridself_results/`):
+  - Case 3 `sig200_st25_sn20_el1_r9`, `now.yaml`: 211/211 grids, 0 failed. Recovery equal to Python's to 0.1 km/s
+    per sigma* range (v* rms 69.5 vs 69.4; sigma* at the 30 km/s limit in all ranges); Balmer -0.2, -1.4, -3.0,
+    -5.0% (Python -0.2, -1.3, -3.0, -5.3%).
+  - Case 4, `wide.yaml` (sigma max 250 for stars and gas): 211/211 grids, 0 failed. Per range equal to Python's
+    (e.g. 150-200 km/s: recovered median 185, scatter 53.0, v* rms 98.7); Balmer -0.4, -2.9, -6.5, -9.9%
+    (Python -0.4, -2.9, -6.5, -9.7%).
+  - Case 6 label `st25_sn20_el1_r9`: v* rms 20.7 (first loop, Python and Rust) -> 12.4 with the grid (Python 12.5).
+  - Fibre by fibre the products are close but not identical: in case 3, 133/210 fibres agree in v* within
+    1e-6 km/s and 6 differ by more than 1 km/s (max 36 km/s, fibres at the sigma* limit). **The same level is
+    already present without the grid:** the Rust first loop of `st25_sn20_el1_r9` (fit3d) against Python's
+    fdc7660 first loop differs by more than 1 km/s in 7/211 fibres (median 0.05 km/s, max 17.5 km/s). The
+    integrated fit is identical. The differences come from the FIT3D fibre fit on these full-resolution
+    simulated frames, not from the grid port. Open: not traced further (owner rule: no new exhaustive campaigns).
+  - Run time (2 CPUs, `--fiber-workers 2`): case 3 2007 s with the grid vs 1435 s first loop only (+40%);
+    `st25_sn20_el1_r9` 1848 vs 1249 s (+48%); case 4 2514 s.
+  - `--output-profile full` is not wired for the RSS products of `lvm-dap-conf` in Rust; the runs use `compact`
+    (the RSP, COEFFS and BEST tables compared here are in both).
+
+## 2026-12-30 · Stellar sigma* limit by pointing type in lvm-dap-run (Rust only, deliberate, unreleased)
+
+- **Owner decision (2026-12-30):** 30 km/s stays for the Milky Way pointings; Local Volume galaxies take 150 km/s
+  and the Magellanic Clouds a limit set by their known dispersion. The runner, which writes the per-pointing YAML,
+  applies it.
+- **Rust:** `local_runner::stellar_sigma_by_pointing`, called from `run_prepared` after the cloud and note edits.
+  Kind `cloud` when `gas_prior_source` is LMC, SMC or MagBridge; kind `lv` when `lvm-dap-pointing-type` returns `lv`
+  without a note (also when the frame has no OBJECT and runs a single pass). With `stellar_sigma` null and
+  `stellar_sigma_<kind>` set, it writes `stellar_sigma` and, if null, `stellar_grid_self_sigma_range` = upper limit,
+  and prints `# Stellar sigma* by pointing (...)`. Packaged: `stellar_sigma_lv: [30, 10, 0.1, 150]`,
+  `stellar_sigma_cloud: [30, 10, 0.1, 90]` (about 3 x the SMC literature value of 27.5 km/s, so that the per-fibre
+  scatter of 30-50 km/s is not cut at the true value). Milky Way pointings are unchanged; the gas keeps `sigma[3]`.
+- **Difference from Python:** Python `local_runner.run_prepared` (c5c79ca) has no such rule. With the packaged YAML,
+  Rust and Python YAMLs and products differ for LV and cloud pointings until Python adopts it. Note for the Python
+  session: `docs/NOTE_PYTHON_stellar_sigma_by_pointing.md`.
+- **Evidence:** Rust simulation on `sig200_st25_sn20_el1_r9` (`analysis/sim_gridself_results/recovery.txt`, stars-only
+  wide run): widening only the stellar limit to 250 km/s gives the same stellar recovery and the same Balmer loss as
+  widening stars and gas (H-delta -9.8% vs -9.9%; -5.0% at 30 km/s). For galaxies the owner accepts this loss to
+  measure resolved dispersions.
+- **Unit test:** `lv_and_cloud_limits_and_explicit_values_win`.
+- **Correction (same day, before any release):** the Local Volume part was removed. The adopted scheme already
+  widens `sigma` to `[sigma[0], 10, sigma[2], 300]` (stars and gas) in the LV refit (`dap_clean_st_mw.py` line 1010 of
+  sdss/lvmdap bf5792b; `clean_st_mw_main.rs`), and a first-pass `stellar_sigma` would cap the stars of the refit
+  at 150 km/s. Only `stellar_sigma_cloud` remains (Magellanic Clouds and Bridge, which have no refit).
+
+## 2026-12-30 · Local Volume star cleaning from the first-pass stellar models (Python fac00ed; Rust 3.2.1)
+
+- **Python:** `subtract_star_guess` and `archive_mw_component(..., star_model=)` in `lvmdap/_cmdline/dap_clean_st_mw.py`
+  (sdss/lvmdap fac00ed), replacing `clean_gaia_star_fibers(method='subtract')` in the LV refit.
+- **Rust:** `gaia_star_clean::subtract_star_guess` (Gaia match and adjacency) and `star_guess_rings` (rings, threshold,
+  guess, flags, `gaia_frac`); `clean_st_mw_main` replaces the template fit; `mw_archive` writes `MWERR = OBS+FGVAR`,
+  the `gaia_frac` PT column, `GAIA_FIBER.gaia_frac` by `fiberid`, and adds the guess to `model_spec`/`mod_joint_spec`
+  before `res_joint_spec` (float32 cast as NumPy when the MODEL is float32).
+- **Operation order:** the row sums of `gaia_frac` use the NumPy pairwise sum (`np_sum`); `np.nan_to_num` maps +inf to
+  the largest float, as in NumPy.
+- **Unit tests:** port of `tests/test_lv_star_guess.py` (7 cases in 5 tests, `star_guess_tests`), with the Gaia match
+  and the adjacency given directly instead of monkeypatched.
+- **Not ported:** nothing. The old template fit is kept for the Magellanic Clouds (`clean_magellanic_star_fibers`).
+- **Rust option (owner 2026-12-30, deliberate):** `lv_star_cleaning_method: guess | template` chooses between this rule
+  (default, equal to Python fac00ed) and the previous template fit (equal to Python before fac00ed, e.g. ab624ab).
+  Python has no such key; with `guess` or the key absent, Rust follows fac00ed.
+- **Rust option (owner 2026-12-30, deliberate):** with `guess`, a fibre whose eligible star-free neighbours have a median
+  first-pass `MIN_CHISQ` (RSP table, matched by `id`) above `lv_star_guess_chi2_factor` (2.0) x the median over the
+  frame takes the template fit (`clean_gaia_star_fibers_only` on those fibres; star error added, template star in the
+  MODEL, PT `gaia_clean_method = 2`). The test comes after the three-neighbour check. In IC 1613 (3489 binned, first
+  pass of the Python control) `MIN_CHISQ` has median 4.4 and 90th percentile 9.2. Not in Python; `null` gives fac00ed.
+- **Default off (owner 2026-12-30, same day):** `lv_star_guess_chi2_factor` absent or null = no fallback, as in Python
+  7bb40c3 (sdss/lvmdap), so the default products equal Python. Evidence (IC 1613 binned, `analysis/lvstar_3489_results/`):
+  the fallback took fibres 73, 76, 79 and 82 (threshold 8.69). Their residual scatter at 5000-9000 Å was 0.99-1.00 times
+  the pure guess, and 1.24 times for fibre 76 (the brightest star); the Python session found 2.41 for fibre 76.

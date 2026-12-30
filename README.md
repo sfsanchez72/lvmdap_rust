@@ -19,7 +19,13 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 
 ## Current release
 
-Version 3.1.4 is the current release and the recommended Rust version.
+Version 3.2.1 is the current release and the recommended Rust version.
+Release 3.2.1 cleans the Gaia stars of the Local Volume refit with the first-pass stellar models (Python 2.1.6,
+sdss/lvmdap fac00ed): the stellar model of the fibre minus that of at least 3 star-free neighbours, only where the
+star is above 10% of the flux, and the subtracted stars are kept in the MODEL.
+Release 3.2.0 adds the `grid_self` narrow (v*, sigma*) grid for the directly fitted spectra, the optional
+`stellar_sigma` of the stars and a 90 km/s stellar sigma* limit for the Magellanic Cloud pointings (Python 2.1.6,
+sdss/lvmdap c5c79ca). The Local Volume star cleaning of sdss/lvmdap fac00ed is not yet included.
 Release 3.1.4 keeps only the smooth trend of the adopted stellar model when the median continuum of a fibre is
 negative, so its absorption is no longer inverted into false emission (as Python 2.1.6, sdss/lvmdap ab624ab).
 Releases 3.1.2 and 3.1.3 correct the level of the adopted stellar model, which Python 2.1.6 and
@@ -41,6 +47,20 @@ collects saved spectral fits, RGB maps, aperture diagnostics, numerical
 comparisons and performance measurements. The
 [Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
 and the scope of the evidence.
+
+### Version 3.2.1
+
+- Local Volume refit: Gaia star guess from the first-pass stellar models (`lv_star_min_gaia_frac: 0.1`), errors
+  unchanged, `gaia_frac` of the guess in PT and `GAIA_FIBER`, stars added to the refit MODEL, `MWERR = OBS+FGVAR`.
+  `lv_star_cleaning_method: template` keeps the 3.2.0 template fit.
+  Optional (`lv_star_guess_chi2_factor`, off by default): fibres whose neighbours are badly fitted use the template fit.
+
+### Version 3.2.0
+
+- `grid_self` (packaged default): after the FIT3D search, a narrow (v*, sigma*) grid with each bright spectrum's own
+  RSP mixture, then FIT3D with v* and sigma* fixed. Any failure keeps the first loop.
+- `stellar_sigma: [start, step, min, max]` limits sigma* of the stars only; null keeps `sigma`.
+- `lvm-dap-run` sets `stellar_sigma_cloud: [30, 10, 0.1, 90]` for the LMC, SMC and Bridge.
 
 ### Version 3.1.4
 
@@ -216,9 +236,11 @@ and the paths of the run.
 
 ## Deployment and validation status
 
-The verified 3.1.4 bundle is installed on node E, node A, node B,
-node C, node D, node F and the report host, alongside the earlier releases for
-rollback (3.1.0 included). Older hosts use the private release runtime described in
+The verified 3.2.1 bundle is installed on node E, node A, node B,
+node C, node D, node F, the report host and the Slurm controller, alongside the earlier releases for
+rollback (3.1.0 included). The the Slurm controller schedulers of this release are
+`release-3.2.1/run_lvm_dap_rust_v321{,_bin}.pl` (job names `LVMRUST321_140_<id>` and
+`LVMRUST321_BIN_<id>`, directories `.../1.4.0-alpha{,-bin}/3.2.1/`). Older hosts use the private release runtime described in
 [deployment](deploy/README.md). The the Slurm controller planners generate
 binned and unbinned Slurm jobs that pass the production configuration.
 Binned jobs read only the Rust-binned SFrames
@@ -262,6 +284,23 @@ issues. [Python 2.1.6 known issues](docs/PYTHON_2_1_6_KNOWN_ISSUES.md)
 Release 3.1.0 stops after the first pass on frames in which no fibre passes the
 strong-stellar cut. Release 3.1.1 ports the Python behaviour exactly (see
 [CHANGELOG.md](CHANGELOG.md)).
+
+Release 3.2.0 (Python c5c79ca): the `grid_self` narrow (v*, sigma*) grid for the directly fitted spectra and the
+optional `stellar_sigma` (see [CHANGELOG.md](CHANGELOG.md)).
+Limitations of sigma*:
+- With the packaged YAML, sigma* is limited to 30 km/s, below the LVM instrumental sigma
+  (about 54 km/s at 4000 Å). Do not use it for individual fibres.
+- With a wider `stellar_sigma`, the full DAP still gives sigma* with a scatter of 30-50 km/s per fibre at S/N ~9
+  per pixel at 4000 Å (Python simulations with sigma* of 10-200 km/s). Single-fibre values are not reliable.
+- The simulated stars and the fit use the same RSPs, so these errors are lower limits for real stars.
+- The LMC and SMC (sigma* about 20 and 27.5 km/s) are inside the 30 km/s limit but unresolved, so sigma*
+  cannot be measured per fibre.
+- In rare cases the search returns a value above the limit (84.6 km/s in one fibre of exposure 3489).
+- Limits by pointing type: Milky Way pointings keep 30 km/s, which gives the best Balmer fluxes. The Local Volume
+  refit widens `sigma` to 300 km/s (stars and gas), as in Python. The Magellanic Clouds take
+  `stellar_sigma_cloud: [30, 10, 0.1, 90]`, set by `lvm-dap-run` (owner decision of 2026-12-30; Rust only for now; the packaged `stellar_sigma`
+  stays null). In the simulations a wider stellar limit lowers the Balmer fluxes (H-delta -5.0% at 30 km/s, -9.8% at
+  250 km/s), also when the gas limit is kept at 30 km/s.
 
 ## How the port is compared with Python
 

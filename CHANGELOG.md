@@ -4,6 +4,54 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on th
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.2.1 (2026-12-30)
+
+Follows the Local Volume star cleaning of Python 2.1.6 (sdss/lvmdap fac00ed, owner's main version since 2026-12-30).
+
+- `lvm-dap-clean-st-mw` (Local Volume refit) no longer fits the Gaia stars with RSP templates. For each fibre with a
+  Galactic Gaia star (parallax >= 5 x error) and a first-pass catalogue `gaia_frac` above `lv_star_min_gaia_frac`
+  (0.1), the guess is its first-pass stellar model minus the inverse-distance mean of the stellar models of at least
+  3 star-free fibres in the two surrounding rings, with negatives set to 0. It is subtracted from the spectrum; the
+  errors are not changed. Fibres at or below the threshold are left as observed without a warning; fibres without a
+  catalogue `gaia_frac` or with fewer than 3 neighbours are flagged.
+- The guess fraction replaces `gaia_frac` in the refit PT and in `GAIA_FIBER`, and the subtracted stars are added to
+  `model_spec` and `mod_joint_spec` before `res_joint_spec`. `MWERR` is `OBS+FGVAR`.
+- New `lv_star_cleaning_method` (Rust option, owner 2026-12-30; not in Python): `guess` (packaged and default) is this
+  rule; `template` restores the 3.2.0 template fit, with the star error in `error`, `MWERR = OBS+FGVAR+STAR` and no
+  guess `gaia_frac`. Any other value is an error.
+- With `guess`, a fibre whose star-free neighbours have a bad first-pass fit takes the template fit instead (owner
+  2026-12-30, Rust only): median `MIN_CHISQ` of the neighbours above `lv_star_guess_chi2_factor` (e.g. 2.0) times the
+  median `MIN_CHISQ` of the frame. Its star error is added to `error` and its template star to the MODEL, and its
+  `gaia_frac` is the template star over the first-pass stellar model. New PT column `gaia_clean_method` (0 not
+  cleaned, 1 guess, 2 template); `MWERR` is `OBS+FGVAR+STAR` when any fibre used the template. Off by default (null,
+  owner 2026-12-30, as Python 7bb40c3): in IC 1613 the template fallback was not better than the guess.
+- The Magellanic Cloud cleaning (`gaia_star_cleaning`) and the other pointings are unchanged.
+- Local Volume products of Rust 3.1.x and 3.2.0 (previous rule) differ from these in the fibres with stars.
+
+## 3.2.0 (2026-12-30)
+
+Follows Python 2.1.6 `grid_self` and `stellar_sigma` (sdss/lvmdap c5c79ca, merged into main at bf5792b). The Local
+Volume star cleaning of sdss/lvmdap fac00ed is not yet in this release.
+
+- `stellar_kinematics_method: grid_self` (the packaged value, and now the default when the key is absent) runs a
+  narrow (v*, sigma*) grid for each directly fitted (bright) spectrum. The FIT3D search is the first loop; the
+  grid uses that spectrum's own RSP mixture (positive `coeffs_ssp_MC`), its A_V, and half widths
+  `stellar_grid_self_vel_range` and `stellar_grid_self_sigma_range` (null: `velocity_tolerance` / 5). A velocity at the
+  grid edge moves the grid, at most 3 times. FIT3D is then repeated with v* and sigma* fixed, starting from a copy of
+  the first loop. Any failure keeps the first loop. Before this change, `grid_self` outside the Local Volume refit
+  silently kept the FIT3D search, as in Python. `fit3d` turns the grid off. The integrated spectrum, the
+  redshift-only fits, adopted fibres and the Local Volume refit (`grid_self` -> `grid`) are unchanged.
+- New optional `stellar_sigma: [start, step, min, max]` (km/s): the sigma* search of the stars only (integrated
+  and fibre RSP fits, the CCF search, `nnls`/`grid` and the `grid_self` limits). The gas width limits keep
+  `sigma[3]`. null (packaged) keeps `sigma`, so results do not change.
+- Stellar sigma* limit of the Magellanic Cloud pointings (owner 2026-12-30; Rust only, not yet in Python
+  `local_runner`): `lvm-dap-run` sets `stellar_sigma` from `stellar_sigma_cloud` (packaged `[30, 10, 0.1, 90]`)
+  for the LMC, SMC and Bridge when `stellar_sigma` is null, and opens a null `stellar_grid_self_sigma_range` to the
+  upper limit. Milky Way pointings keep `sigma` (30 km/s); Local Volume galaxies keep the adopted scheme of their
+  refit (`sigma` widened to 300 km/s by `lvm-dap-clean-st-mw`). The gas width limit is not changed.
+- `lvm-dap-conf` prints `# Stellar GRID_SELF fiber N: ...` per fibre and a summary with the number of failed grids
+  (Python's parallel workers discard their lines).
+
 ## 3.1.4 (2026-12-30)
 
 Follows the corrected Python 2.1.6 (sdss/lvmdap ab624ab).

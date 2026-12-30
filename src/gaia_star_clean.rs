@@ -45,6 +45,17 @@ pub fn clean_gaia_star_fibers(lvm_file: &str, catalog: &GaiaCatalog, fiberid: &[
                               pt_dec: &[f64], flux: &mut [Vec<f64>], error: &mut [Vec<f64>], bad: &[Vec<bool>], seeing: f64,
                               method: &str, wave: &[f64], rsp_file: &str, emission_mask: &dyn Fn(usize) -> Vec<bool>,
                               verbose: bool, etc: &Path, out: &mut String) -> Result<(Vec<bool>, CleanColumns), String> {
+    clean_gaia_star_fibers_only(lvm_file, catalog, fiberid, fiberid_dtype, pt_ra, pt_dec, flux, error, bad, seeing, method, wave, rsp_file,
+                                emission_mask, verbose, etc, out, None)
+}
+
+/// `clean_gaia_star_fibers` on the fibres with `only[i]` (None: all). Rust only: the template fallback of the Local
+/// Volume star guess (owner 2026-12-30). Fibres outside `only` are not cleaned and not counted.
+#[allow(clippy::too_many_arguments)]
+pub fn clean_gaia_star_fibers_only(lvm_file: &str, catalog: &GaiaCatalog, fiberid: &[i64], fiberid_dtype: &str, pt_ra: &[f64],
+                              pt_dec: &[f64], flux: &mut [Vec<f64>], error: &mut [Vec<f64>], bad: &[Vec<bool>], seeing: f64,
+                              method: &str, wave: &[f64], rsp_file: &str, emission_mask: &dyn Fn(usize) -> Vec<bool>,
+                              verbose: bool, etc: &Path, out: &mut String, only: Option<&[bool]>) -> Result<(Vec<bool>, CleanColumns), String> {
     let npt = fiberid.len();
     let mw: Vec<usize> = (0..catalog.ra.len()).filter(|&k| {
         let (p, e) = (catalog.parallax[k], catalog.parallax_error[k]);
@@ -77,7 +88,7 @@ pub fn clean_gaia_star_fibers(lvm_file: &str, catalog: &GaiaCatalog, fiberid: &[
         crate::magellanic::fiber_adjacency(lvm_file)?.into_iter().collect()
     } else { HashMap::new() };
     let mut extinction: Option<(Vec<f64>, Vec<f64>)> = None;
-    for i in (0..npt).filter(|&i| contains_mw[i]) {
+    for i in (0..npt).filter(|&i| contains_mw[i] && only.is_none_or(|o| o[i])) {
         let fiber = fiberid[i];
         let first = adjacency.get(&fiber).ok_or_else(|| format!("KeyError: np.{fiberid_dtype}({fiber})"))?;
         let mut rings: BTreeSet<i64> = first.iter().copied().collect();
@@ -139,7 +150,7 @@ pub fn clean_gaia_star_fibers(lvm_file: &str, catalog: &GaiaCatalog, fiberid: &[
                                   tp.join(", "), json_f(chi_sq), ratio.map_or("null".to_string(), json_f)));
         }
     }
-    let warning: Vec<bool> = (0..npt).map(|i| contains_mw[i] && !replaced[i]).collect();
+    let warning: Vec<bool> = (0..npt).map(|i| contains_mw[i] && only.is_none_or(|o| o[i]) && !replaced[i]).collect();
     let nrep = replaced.iter().filter(|&&r| r).count();
     let nwarn = warning.iter().filter(|&&w| w).count();
     if subtract {
@@ -218,4 +229,200 @@ pub fn clean_magellanic_star_fibers(lvm_file: &str, footprint: Option<&str>, acq
     };
     clean_gaia_star_fibers(lvm_file, &catalog, fiberid, fiberid_dtype, pt_ra, pt_dec, flux, error, bad, seeing, method, wave,
                            rsp_file, emission_mask, verbose, etc, out).map(Some)
+}
+
+/// `subtract_star_guess(lvm_file, stars, pt, flux, stellar, seeing, min_neighbors=3, min_catalogue_fraction=0.1)` of
+/// `dap_clean_st_mw.py` (sdss/lvmdap fac00ed, owner 2026-12-20): the Local Volume star cleaning from the first-pass
+/// stellar models.
+/// - Galactic Gaia stars (finite parallax and error, error > 0, parallax >= 5 x error) are matched to the fibres as in
+///   `clean_gaia_star_fibers`.
+/// - A fibre with a star is left as observed (no warning) when its catalogue `gaia_frac` is <= `min_catalogue_fraction`
+///   and flagged when it is not finite.
+/// - Otherwise the guess is its stellar model minus the inverse-distance mean of the stellar models of the star-free
+///   fibres with a finite model in the two rings (at least `min_neighbors`), negatives and NaN set to 0, subtracted
+///   from `flux` in place. `error` is not changed.
+/// Returns the guess (zero outside the cleaned fibres), the PT flags and the new `gaia_frac` (guess over the
+/// first-pass stellar model, NaN where that sum is <= 0, 0 in fibres without a star).
+#[allow(clippy::too_many_arguments)]
+pub fn subtract_star_guess(lvm_file: &str, catalog: &GaiaCatalog, fiberid: &[i64], pt_ra: &[f64], pt_dec: &[f64],
+                           catalogue_frac: &[f64], flux: &mut [Vec<f64>], stellar: &[Vec<f64>], seeing: f64,
+                           min_neighbors: usize, min_catalogue_fraction: f64, chi2: Option<(&[f64], f64)>)
+                           -> Result<(Vec<Vec<f64>>, CleanColumns, Vec<f64>, Vec<bool>), String> {
+    let npt = fiberid.len();
+    let mw: Vec<usize> = (0..catalog.ra.len()).filter(|&k| {
+        let (p, e) = (catalog.parallax[k], catalog.parallax_error[k]);
+        p.is_finite() && e.is_finite() && e > 0.0 && p >= 5.0 * e
+    }).collect();
+    let fg_ra: Vec<f64> = mw.iter().map(|&k| catalog.ra[k]).collect();
+    let fg_dec: Vec<f64> = mw.iter().map(|&k| catalog.dec[k]).collect();
+    let radii = fiber_radii(lvm_file, fiberid, FIBER_RADIUS)?;
+    let (fiber_index, _, _, _) = pairs(pt_ra, pt_dec, &fg_ra, &fg_dec, &radii, seeing).map_err(|e| format!("ValueError: {e}"))?;
+    let mut contains = vec![false; npt];
+    for &f in &fiber_index { contains[f as usize] = true; }
+    let adjacency: HashMap<i64, Vec<i64>> = if contains.iter().any(|&c| c) {
+        crate::magellanic::fiber_adjacency(lvm_file)?.into_iter().collect()
+    } else { HashMap::new() };
+    star_guess_rings(&contains, &adjacency, fiberid, pt_ra, pt_dec, catalogue_frac, flux, stellar, min_neighbors, min_catalogue_fraction, chi2)
+}
+
+/// The part of `subtract_star_guess` after the Gaia match (`contains`) and `fiber_adjacency` (`adjacency`).
+#[allow(clippy::too_many_arguments)]
+pub fn star_guess_rings(contains: &[bool], adjacency: &HashMap<i64, Vec<i64>>, fiberid: &[i64], pt_ra: &[f64], pt_dec: &[f64],
+                        catalogue_frac: &[f64], flux: &mut [Vec<f64>], stellar: &[Vec<f64>], min_neighbors: usize,
+                        min_catalogue_fraction: f64, chi2: Option<(&[f64], f64)>)
+                        -> Result<(Vec<Vec<f64>>, CleanColumns, Vec<f64>, Vec<bool>), String> {
+    let npt = fiberid.len();
+    let contains = contains.to_vec();
+    if catalogue_frac.len() != npt { return Err("Unsupported: gaia_frac length differs from the PT".into()); }
+    let unknown: Vec<bool> = (0..npt).map(|i| contains[i] && !catalogue_frac[i].is_finite()).collect();
+    let faint: Vec<bool> = (0..npt).map(|i| contains[i] && catalogue_frac[i].is_finite() && catalogue_frac[i] <= min_catalogue_fraction).collect();
+    let nw = flux.first().map_or(0, |r| r.len());
+    let finite: Vec<Vec<bool>> = stellar.iter().map(|r| r.iter().map(|x| x.is_finite()).collect()).collect();
+    let coords = crate::local_candidates::unit_vectors::unit_vectors(pt_ra, pt_dec);
+    let eligible: Vec<bool> = (0..npt).map(|i| !contains[i] && finite[i].iter().any(|&f| f) && coords[3 * i..3 * i + 3].iter().all(|c| c.is_finite())).collect();
+    let mut row_by_id: HashMap<i64, usize> = HashMap::new();
+    for (i, &f) in fiberid.iter().enumerate() { row_by_id.insert(f, i); }
+    let mut guess = vec![vec![0.0f64; nw]; npt];
+    let mut cleaned = vec![false; npt];
+    // Rust only (owner 2026-12-30): fibres whose star-free neighbours have a bad first-pass fit (median MIN_CHISQ above
+    // the threshold) are left to the template fit of `clean_gaia_star_fibers`.
+    let mut fallback = vec![false; npt];
+    let empty: Vec<i64> = Vec::new();
+    for i in (0..npt).filter(|&i| contains[i] && !unknown[i] && !faint[i]) {
+        let fiber = fiberid[i];
+        // first.union(*(adjacency.get(j, set()) for j in first)) - {fiber}
+        let first = adjacency.get(&fiber).unwrap_or(&empty);
+        let mut rings: BTreeSet<i64> = first.iter().copied().collect();
+        for j in first { rings.extend(adjacency.get(j).unwrap_or(&empty).iter().copied()); }
+        rings.remove(&fiber);
+        let mut neighbors: Vec<usize> = rings.iter().filter_map(|j| row_by_id.get(j).copied()).filter(|&r| eligible[r]).collect();
+        neighbors.sort_unstable();
+        if neighbors.len() < min_neighbors || !finite[i].iter().any(|&f| f) { continue; }
+        if let Some((c, threshold)) = chi2 {
+            let m = np_median(&neighbors.iter().map(|&r| c[r]).collect::<Vec<_>>());
+            if !(m <= threshold) { fallback[i] = true; continue; }
+        }
+        let arc: Vec<f64> = neighbors.iter().map(|&r| {
+            let d: Vec<f64> = (0..3).map(|m| coords[3 * r + m] - coords[3 * i + m]).collect();
+            let distance = ((d[0] * d[0] + d[1] * d[1]) + d[2] * d[2]).sqrt();
+            let half = (distance / 2.0).clamp(0.0, 1.0);
+            let half = if (distance / 2.0).is_nan() { f64::NAN } else { half };
+            (2.0 * half.asin()) * (180.0 / std::f64::consts::PI)
+        }).collect();
+        let spectra: Vec<f64> = neighbors.iter().flat_map(|&r| stellar[r].iter().copied()).collect();
+        let vmask: Vec<bool> = neighbors.iter().flat_map(|&r| finite[r].iter().copied()).collect();
+        let (around, _, _) = crate::recipe_ports::neighbor_statistics(&spectra, &vmask, nw, &arc);
+        for k in 0..nw {
+            // np.nan_to_num(np.clip(stellar[i] - around, 0, None), nan=0.0)
+            let x = stellar[i][k] - around[k];
+            let c = if x.is_nan() { 0.0 } else if x < 0.0 { 0.0 } else if x == f64::INFINITY { f64::MAX } else { x };
+            guess[i][k] = c;
+            flux[i][k] -= c;
+        }
+        cleaned[i] = true;
+    }
+    let mut fraction = vec![f64::NAN; npt];
+    for i in 0..npt {
+        let masked: Vec<f64> = (0..nw).map(|k| if finite[i][k] { stellar[i][k] } else { 0.0 }).collect();
+        // np.nansum(np.where(finite, stellar, 0.0), axis=1) and guess.sum(axis=1)
+        let total = crate::npcompat::np_sum(&masked);
+        let g = crate::npcompat::np_sum(&guess[i]);
+        if total > 0.0 { fraction[i] = g / total; }
+        if !contains[i] { fraction[i] = 0.0; }
+    }
+    let warning: Vec<i16> = (0..npt).map(|i| (contains[i] && !cleaned[i] && !faint[i] && !fallback[i]) as i16).collect();
+    let n = |v: &[bool]| v.iter().filter(|&&b| b).count();
+    let nwarn = warning.iter().filter(|&&w| w != 0).count();
+    println!("# Gaia star guess (first-pass stellar models): {} fibers subtracted; {} with catalogue gaia_frac <= {} left as observed; \
+{} not cleaned ({} without catalogue gaia_frac, {} with fewer than {} star-free neighbors)",
+             n(&cleaned), n(&faint), crate::redshift::py_general(min_catalogue_fraction, 6), nwarn, n(&unknown), nwarn as i64 - n(&unknown) as i64,
+             min_neighbors);
+    if let Some((_, threshold)) = chi2 {
+        println!("# Gaia star guess: {} fibers left to the template fit (median first-pass chi2 of the neighbors > {})",
+                 n(&fallback), crate::redshift::py_general(threshold, 6));
+    }
+    Ok((guess, CleanColumns { gaia_mw_star: contains, cleaned, gaia_clean_warning: warning }, fraction, fallback))
+}
+
+#[cfg(test)]
+mod star_guess_tests {
+    //! Port of tests/test_lv_star_guess.py (sdss/lvmdap fac00ed): fibre 0 surrounded by a ring of fibres.
+    use super::*;
+
+    fn run(frac: f64, n_ring: usize, star_fibers: &[usize], dip: bool) -> (CleanColumns, Vec<f64>, Vec<Vec<f64>>, Vec<Vec<f64>>) {
+        let (n, nw) = (n_ring + 1, 50);
+        let step = 35.3 / 3600.0;
+        let angle: Vec<f64> = (0..n_ring).map(|k| 2.0 * std::f64::consts::PI * k as f64 / n_ring as f64).collect();
+        let fiberid: Vec<i64> = (1..=n as i64).collect();
+        let ra: Vec<f64> = std::iter::once(10.0).chain(angle.iter().map(|a| 10.0 + step * a.cos())).collect();
+        let dec: Vec<f64> = std::iter::once(0.0).chain(angle.iter().map(|a| step * a.sin())).collect();
+        let mut contains = vec![false; n];
+        for &i in star_fibers { contains[i] = true; }
+        let mut adjacency: HashMap<i64, Vec<i64>> = HashMap::new();
+        adjacency.insert(1, (2..=n as i64).collect());
+        for i in 2..=n as i64 { adjacency.insert(i, vec![1]); }
+        let mut stellar = vec![vec![2.0; nw]; n];
+        stellar[0] = vec![10.0; nw];
+        if dip { for k in 0..5 { stellar[0][k] = 1.0; } }
+        let mut flux: Vec<Vec<f64>> = stellar.iter().map(|r| r.iter().map(|x| x + 0.5).collect()).collect();
+        let (guess, cols, frac_out, _) = star_guess_rings(&contains, &adjacency, &fiberid, &ra, &dec, &vec![frac; n], &mut flux, &stellar, 3, 0.1, None).unwrap();
+        (cols, frac_out, flux, guess)
+    }
+    fn close(a: f64, b: f64) -> bool { (a - b).abs() <= 1e-8 + 1e-5 * b.abs() }
+
+    #[test]
+    fn bright_star_is_subtracted() {
+        let (c, f, flux, g) = run(0.8, 6, &[0], false);
+        assert!(g[0].iter().all(|&x| close(x, 8.0)) && g[1..].iter().flatten().all(|&x| x == 0.0));
+        assert!(flux.iter().flatten().all(|&x| close(x, 2.5)));
+        assert!(c.cleaned[0] && c.gaia_mw_star[0] && c.gaia_clean_warning[0] == 0);
+        assert!(close(f[0], 0.8) && f[1..].iter().all(|&x| x == 0.0));
+    }
+    #[test]
+    fn negative_guess_is_zero() {
+        let (_, _, flux, g) = run(0.8, 6, &[0], true);
+        assert!((0..5).all(|k| g[0][k] == 0.0 && close(flux[0][k], 1.5)));
+    }
+    #[test]
+    fn faint_star_is_left_without_warning() {
+        let (c, f, flux, g) = run(0.1, 6, &[0], false);
+        assert!(g.iter().flatten().all(|&x| x == 0.0) && flux[0].iter().all(|&x| close(x, 10.5)));
+        assert!(!c.cleaned[0] && c.gaia_clean_warning[0] == 0 && f[0] == 0.0);
+    }
+    #[test]
+    fn not_cleaned_is_flagged() {
+        for (frac, n_ring, stars) in [(f64::NAN, 6, vec![0]), (0.8, 2, vec![0]), (0.8, 4, vec![0, 1, 2])] {
+            let (c, _, flux, g) = run(frac, n_ring, &stars, false);
+            assert!(g[0].iter().all(|&x| x == 0.0) && flux[0].iter().all(|&x| close(x, 10.5)));
+            assert!(!c.cleaned[0] && c.gaia_clean_warning[0] == 1, "{frac} {n_ring} {stars:?}");
+        }
+    }
+    #[test]
+    fn bad_neighbor_fits_go_to_the_template() {
+        let n = 7;
+        let fiberid: Vec<i64> = (1..=n as i64).collect();
+        let angle: Vec<f64> = (0..6).map(|k| 2.0 * std::f64::consts::PI * k as f64 / 6.0).collect();
+        let ra: Vec<f64> = std::iter::once(10.0).chain(angle.iter().map(|a| 10.0 + 0.0098 * a.cos())).collect();
+        let dec: Vec<f64> = std::iter::once(0.0).chain(angle.iter().map(|a| 0.0098 * a.sin())).collect();
+        let mut contains = vec![false; n];
+        contains[0] = true;
+        let mut adjacency: HashMap<i64, Vec<i64>> = HashMap::new();
+        adjacency.insert(1, (2..=n as i64).collect());
+        for i in 2..=n as i64 { adjacency.insert(i, vec![1]); }
+        let mut stellar = vec![vec![2.0; 10]; n];
+        stellar[0] = vec![10.0; 10];
+        for (chi, expect) in [(vec![1.0, 1.0, 1.0, 1.0, 9.0, 9.0, 9.0], false), (vec![1.0, 9.0, 9.0, 9.0, 9.0, 1.0, 1.0], true)] {
+            let mut flux = stellar.clone();
+            let (g, c, _, fb) = star_guess_rings(&contains, &adjacency, &fiberid, &ra, &dec, &vec![0.8; n], &mut flux, &stellar, 3, 0.1,
+                                                 Some((&chi, 5.0))).unwrap();
+            assert_eq!(fb[0], expect);
+            assert_eq!(c.cleaned[0], !expect);
+            assert_eq!(c.gaia_clean_warning[0], 0);
+            assert_eq!(g[0][0] != 0.0, !expect);
+        }
+    }
+    #[test]
+    fn three_neighbors_are_enough() {
+        assert!(run(0.8, 3, &[0], false).0.cleaned[0]);
+    }
 }

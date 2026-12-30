@@ -1,0 +1,7 @@
+run	wall_s (2 CPUs, fiber-workers 2, two compute nodes)
+now	2007
+wide	2514
+now_fit3d	1435
+st25_fit3d	1249
+st25_grid	1848
+stars_wide	2314

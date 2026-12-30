@@ -556,3 +556,139 @@ pub fn fit_stellar_kinematics_grid(wl: &[f64], flux: &[f64], eflux: &[f64], lsf:
     result2.pass1 = Some(Box::new(result));
     Ok(result2)
 }
+
+/// `fit_stellar_kinematics_grid_self(wl, flux, eflux, lsf, bad, SPS=, w_range_nl=, vel_range=, sigma_range=,
+/// z_bounds=, sigma_bounds=, dw=5., max_shifts=3)` (Python c5c79ca, owner 2026-12-30): a narrow (v*, sigma*) grid
+/// around a spectrum's own first FIT3D fit, with its own RSP mixture as template. `template` is that mixture (the
+/// positive `coeffs_ssp_MC` times the flux models, `None` when no coefficient is positive), `z0`, `sigma0` and `av`
+/// the first-fit values. `vel_range` and `sigma_range` are half widths in km/s (`None` for sigma: the whole
+/// `sigma_bounds`). A velocity at the edge of the grid moves the grid there, at most `max_shifts` times and never
+/// beyond `z_bounds`; `z0` (the wavelength window), the template, A_V and the sigma* range stay fixed. Returns the
+/// last grid result and the number of shifts (`result['shifts']`).
+#[allow(clippy::too_many_arguments)]
+pub fn fit_stellar_kinematics_grid_self(wl: &[f64], flux: &[f64], eflux: &[f64], lsf: &[f64], bad: &[bool],
+                                        template: Option<(&[f64], &[f64])>, z0: f64, sigma0: f64, av: f64,
+                                        w_range_nl: (f64, f64), vel_range: f64, sigma_range: Option<f64>,
+                                        z_bounds: (f64, f64), sigma_bounds: (f64, f64), dw: f64, max_shifts: i64)
+                                        -> Result<(GridResult, i64), String> { let _prof = crate::prof::scope("stellar_grid::fit_stellar_kinematics_grid_self");
+    let template = template.ok_or("ValueError: no positive RSP coefficient")?;
+    if !(z0.is_finite() && sigma0.is_finite() && av.is_finite() && vel_range > 0.0) {
+        return Err("ValueError: invalid first fit or velocity range".into());
+    }
+    let half = vel_range / C_KMS;
+    let (mut s_lo, mut s_hi) = sigma_bounds;
+    if let Some(r) = sigma_range {
+        // min(max(sigma0, s_lo), s_hi), then max(s_lo, sigma0 - r), min(s_hi, sigma0 + r) (Python min/max order)
+        let a = if s_lo > sigma0 { s_lo } else { sigma0 };
+        let sigma0 = if s_hi < a { s_hi } else { a };
+        let lo = sigma0 - r;
+        let hi = sigma0 + r;
+        s_lo = if lo > s_lo { lo } else { s_lo };
+        s_hi = if hi < s_hi { hi } else { s_hi };
+    }
+    let mut centre = z0;
+    let mut shift = 0i64;
+    loop {
+        let a = centre - half;
+        let low = if z_bounds.0 > a { z_bounds.0 } else { a };
+        let b = centre + half;
+        let high = if z_bounds.1 < b { z_bounds.1 } else { b };
+        if !(low < high) { return Err("ValueError: first velocity outside the redshift bounds".into()); }
+        let result = fit_stellar_kinematics_grid(wl, flux, eflux, lsf, bad, Some(template), w_range_nl, z0, (low, high),
+                                                 (s_lo, s_hi), av, 5.0, dw, None, DETECT_NSIGMA)?;
+        let at_bound = result.z <= z_bounds.0 || result.z >= z_bounds.1;
+        if !result.z_at_edge || at_bound || shift >= max_shifts { return Ok((result, shift)); }
+        centre = result.z;
+        shift += 1;
+    }
+}
+
+/// Counts of the `grid_self` second fits of the directly fitted spectra in this process (Python prints only one
+/// line per fiber, and its parallel workers discard it): (done, failed).
+pub static GRID_SELF_DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub static GRID_SELF_FAILED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+mod grid_self_tests {
+    use super::*;
+
+    // Python tests/test_stellar_grid.py `_template` / `_observed`, with a fixed deterministic pattern in place of the
+    // numpy random draws (the properties tested do not depend on them).
+    fn template() -> (Vec<f64>, Vec<f64>) {
+        let wave: Vec<f64> = (0..2400).map(|i| 3400.0 + 0.5 * i as f64).collect();
+        let mut spec = vec![1.0; wave.len()];
+        let mut u = 0.123456789f64;
+        let mut next = || { u = (u * 9301.0 + 0.49297).fract(); u };
+        let lines: Vec<(f64, f64, f64)> = (0..60).map(|_| (3600.0 + 900.0 * next(), 0.05 + 0.35 * next(), 0.6 + 1.4 * next())).collect();
+        for (c, d, w) in lines { for (k, &x) in wave.iter().enumerate() { spec[k] -= d * (-0.5 * ((x - c) / w).powi(2)).exp(); } }
+        for (c, d) in [(3933.66, 0.6), (3968.47, 0.55), (4101.74, 0.3)] {
+            for (k, &x) in wave.iter().enumerate() { spec[k] -= d * (-0.5 * ((x - c) / 2.0).powi(2)).exp(); }
+        }
+        (wave, spec)
+    }
+
+    fn observed(z_true: f64, sigma_true: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>, (Vec<f64>, Vec<f64>)) {
+        let (tw, tf) = template();
+        let px = sigma_true * SIGMA_REFERENCE / C_KMS / 0.5;
+        let r = (4.0 * px).ceil() as i64;
+        let ker: Vec<f64> = (-r..=r).map(|j| (-0.5 * (j as f64 / px).powi(2)).exp()).collect();
+        let ks: f64 = ker.iter().sum();
+        let n = tf.len() as i64;
+        let smooth: Vec<f64> = (0..n).map(|i| (-r..=r).map(|j| tf[(i + j).clamp(0, n - 1) as usize] * ker[(j + r) as usize]).sum::<f64>() / ks).collect();
+        let wl: Vec<f64> = (0..1200).map(|i| 3700.0 + 0.5 * i as f64).collect();
+        let flux: Vec<f64> = wl.iter().enumerate().map(|(k, &w)| {
+            let x = w / (1.0 + z_true);
+            let j = (((x - 3400.0) / 0.5).floor() as usize).min(tw.len() - 2);
+            let t = (x - tw[j]) / 0.5;
+            let m = smooth[j] * (1.0 - t) + smooth[j + 1] * t;
+            m * (1.0 + 0.2 * (w - 4000.0) / 300.0) + 0.01 * (((k * 7919) % 101) as f64 / 50.0 - 1.0)
+        }).collect();
+        (wl.clone(), flux, vec![0.01; wl.len()], (tw, tf))
+    }
+
+    fn self_fit(offset: f64, max_shifts: i64) -> (GridResult, i64, f64) {
+        let z_true = 0.0002;
+        let (wl, flux, err, (tw, tf)) = observed(z_true, 20.0);
+        // coeffs [1, -0.5]: only the first (positive) model enters the template
+        let lsf = vec![0.8; wl.len()];
+        let bad = vec![false; wl.len()];
+        let (g, s) = fit_stellar_kinematics_grid_self(&wl, &flux, &err, &lsf, &bad, Some((&tw, &tf)), z_true + offset / C_KMS,
+                                                      10.0, 0.0, (3750.0, 4200.0), 30.0, Some(30.0),
+                                                      (-300.0 / C_KMS, 300.0 / C_KMS), (0.1, 30.0), 5.0, max_shifts).unwrap();
+        let dv = (g.z - z_true) * C_KMS;
+        (g, s, dv)
+    }
+
+    #[test]
+    fn grid_self_narrow_range_around_first_fit() {
+        let (g, s, dv) = self_fit(15.0, 3);
+        assert_eq!(g.n_grid, (13, 7));
+        assert_eq!(s, 0);
+        assert!(dv.abs() < 5.0, "dv={dv}");
+        assert!(g.sigma <= 30.0);
+    }
+
+    #[test]
+    fn grid_self_moves_from_the_edge() {
+        let (_, s, dv) = self_fit(70.0, 3);
+        assert!(s > 0);
+        assert!(dv.abs() < 5.0, "dv={dv}");
+        let (g, _, dv) = self_fit(70.0, 0);
+        assert!(g.z_at_edge);
+        assert!((dv - 40.0).abs() <= 1.0, "dv={dv}");
+    }
+
+    #[test]
+    fn grid_self_errors() {
+        let (wl, flux, err, (tw, tf)) = observed(0.0, 20.0);
+        let lsf = vec![0.8; wl.len()];
+        let bad = vec![false; wl.len()];
+        let run = |t: Option<(&[f64], &[f64])>, z0: f64, vr: f64| fit_stellar_kinematics_grid_self(
+            &wl, &flux, &err, &lsf, &bad, t, z0, 10.0, 0.0, (3750.0, 4200.0), vr, Some(30.0), (-300.0 / C_KMS, 300.0 / C_KMS),
+            (0.1, 30.0), 5.0, 3).map(|_| ()).unwrap_err();
+        assert_eq!(run(None, 0.0, 30.0), "ValueError: no positive RSP coefficient");
+        assert_eq!(run(Some((&tw, &tf)), f64::NAN, 30.0), "ValueError: invalid first fit or velocity range");
+        assert_eq!(run(Some((&tw, &tf)), 0.0, 0.0), "ValueError: invalid first fit or velocity range");
+        assert_eq!(run(Some((&tw, &tf)), 400.0 / C_KMS, 30.0), "ValueError: first velocity outside the redshift bounds");
+    }
+}
