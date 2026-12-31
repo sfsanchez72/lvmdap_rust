@@ -2,11 +2,15 @@ Validation and deployment
 =========================
 
 Release binaries are installed separately from the Python
-environment. The current release is 3.2.4, installed on all cluster hosts
+environment. The port is complete, and 3.2.4 is its final release. It is installed on all cluster hosts
 under ``~/.local/opt/lvmdap-rust/3.2.4`` with 3.2.3, 3.2.2, 3.2.1, 3.1.4, 3.1.3, 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
 bundle includes ``lvm-dap-run``, ``lvm-dap-conf``, ``lvm-dap-clean-st-mw``,
 ``lvm-dap-yaml-set-z``, ``lvm-dap-pointing-type``, ``lvm-dap-sim``,
 ``lvm-dap-3dcube-gen`` and ``lvm-dap-bin-frame``.
+
+The binned production with 3.2.4 runs on the Slurm controller through ``release-3.2.4/large_run_v324_bin_cron.pl``,
+which submits ``run_lvm_dap_rust_v324_bin.pl`` jobs (``LVMRUST324_BIN_<id>``). The 3.2.4 build writes its
+Rizzma figures as PNG, with sky maps at the axis ratio 1/cos(Dec) and aperture-sized markers on binned frames.
 
 Release 3.2.4 follows the revised rule (sdss/lvmdap cdb6bfa): with less than 0.1 of the profile unmasked the
 group has no measurement (NaN, flag 4), and the error of the filled flux is ``max(0.2, 0.1/visible)`` of it.

@@ -17,9 +17,19 @@ native Rust port.
 
 Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/tree/8d5549427a5dfd86f21f1d017831c024d18ea1d9).
 
+## Project status
+
+The port is complete. Version 3.2.4 (31 December 2026) is the final release of the port and the
+version used for the binned LVM production on the the Slurm controller cluster. It implements the full functional inventory of
+Python LVM-DAP 2.1.6, including the later Python 2.1.6 revisions listed below. The evidence and its limits are given
+in the validation table below and in the Rust manuscript. Later changes will be maintenance releases that follow
+the Python 2.1.6 branch.
+
 ## Current release
 
 Version 3.2.4 is the current release and the recommended Rust version.
+Its figures are written as PNG by Rizzma. The sky maps use the axis ratio 1/cos(Dec), as matplotlib does in Python,
+and the markers of binned frames have the size of their apertures.
 Releases 3.2.3 and 3.2.4 fill the masked pixels of the brightest line when a degenerate BEST blend is replaced by its
 aperture flux (Python 2.1.6 e6ffeb2 and cdb6bfa). With less than `best_degenerate_min_visible` (0.1) of the profile
 unmasked the group has no measurement (NaN, flag 4); `degen_` flags are written as int16 and kept in the compact
@@ -32,7 +42,7 @@ sdss/lvmdap fac00ed): the stellar model of the fibre minus that of at least 3 st
 star is above 10% of the flux, and the subtracted stars are kept in the MODEL.
 Release 3.2.0 adds the `grid_self` narrow (v*, sigma*) grid for the directly fitted spectra, the optional
 `stellar_sigma` of the stars and a 90 km/s stellar sigma* limit for the Magellanic Cloud pointings (Python 2.1.6,
-sdss/lvmdap c5c79ca). The Local Volume star cleaning of sdss/lvmdap fac00ed is not yet included.
+sdss/lvmdap c5c79ca). The Local Volume star cleaning of sdss/lvmdap fac00ed was added in 3.2.1.
 Release 3.1.4 keeps only the smooth trend of the adopted stellar model when the median continuum of a fibre is
 negative, so its absorption is no longer inverted into false emission (as Python 2.1.6, sdss/lvmdap ab624ab).
 Releases 3.1.2 and 3.1.3 correct the level of the adopted stellar model, which Python 2.1.6 and
@@ -275,13 +285,14 @@ pilot on the Rust-binned frame 3489 completed the full workflow. The
 [production runbook](docs/PRODUCTION_RUNBOOK.md) documents the pilot gates,
 shared storage and node admission limits.
 
-| Area | Evidence and remaining work |
+| Area | Evidence and its limits |
 | --- | --- |
 | Local Volume refit | Released in v3.0.1 with validated binned comparisons on 3489, 6109 and 9379. |
 | Cube reconstruction | The owner accepted scientific equivalence for independently reconstructed binned cubes 3489, 6101, 6109 and 9379. Across FLUX, IVAR, SKY, LSF and MASK, 99.9985665% of values were bit-identical. This acceptance is specific to reconstruction. |
-| Common-cube analysis | On the same Python-generated 3489 cube, 18,193 aligned numeric planes matched exactly and 526 decoded label planes matched. Five planes were excluded from numeric comparison because Rust lacked the Python unit metadata. The 6101 compact audit found zero value differences in 11,328 aligned numerical planes and five sampled MODEL profiles. All 261 decoded label planes matched. Full-profile, other common-cube and independent cube-to-DAP comparisons remain open. |
+| Common-cube analysis | On the same Python-generated 3489 cube, 18,193 aligned numeric planes matched exactly and 526 decoded label planes matched. Five planes were excluded from numeric comparison because Rust lacked the Python unit metadata. The 6101 compact audit found zero value differences in 11,328 aligned numerical planes and five sampled MODEL profiles. All 261 decoded label planes matched. Full-profile, other common-cube and independent cube-to-DAP comparisons were not made. |
 | Simulation | The native CLI matched all five products from the saved seed-216 reference replay. Both FITS outputs had no finite FLUX or ERROR samples in this fixture. The paired comparison used the documented diagnostic overlay for Python 2.1.6. |
-| Unbinned inputs and production | The input manifests and pilot planners are prepared. Paired unbinned scientific runs, production resource measurements and a controlled pilot remain pending. |
+| Production | Binned production with 3.2.4 runs on the Slurm controller through `release-3.2.4/large_run_v324_bin_cron.pl` (since 31 December 2026). |
+| Unbinned inputs | The only paired unbinned runs are simulated frames of 215 fibres. They give similar recovery statistics, but the stellar velocities of a few fibres differ by up to 36 km/s, for a reason not traced. Real unbinned frames were not compared. |
 
 See the [scientific release plan](docs/SCIENTIFIC_VALIDATION_PLAN.md) and
 [manuscript appendix](docs/MANUSCRIPT_APPENDIX_RUST.md) for evidence and
@@ -293,16 +304,17 @@ Figures are drawn with Rizzma 1.14.1 (default) or Kuva, chosen by the YAML
 key `plot_backend`. Rizzma follows the matplotlib conventions of the Python
 figures more closely: right ascension increases to the left, spectra break at
 masked pixels, masked wavelength ranges are shaded, and binned fibre maps size
-each marker to its aperture. Rizzma SVG files are larger because text is
+each marker to its aperture. Since the 3.2.4 rebuild Rizzma writes PNG figures, and the sky maps keep the
+axis ratio 1/cos(Dec) of the Python figures. Rizzma SVG files (`out_plot_format: svg`) are larger because text is
 written as outlines. The manual page
 [Kuva and Rizzma figures](docs/sphinx/kuva_rizzma.rst) compares 17 figures of
 binned frame 3489 drawn by both renderers from identical products.
 
 ## Scope and known limitations
 
-Version 3.1.1 implements the required functional inventory,
+The port implements the full functional inventory,
 including the simulator and the Kuva and Rizzma figures. The validation table above
-records the remaining scientific and production gates. The Python
+records the scope of the evidence. The Python
 `io.probe_method_time_consumption` helper uses `cProfile`. The temporary
 simulator reference overlay is documented with the pinned reference
 issues. [Python 2.1.6 known issues](docs/PYTHON_2_1_6_KNOWN_ISSUES.md)
@@ -367,7 +379,7 @@ Measured with the same inputs, one OpenBLAS thread and two fibre workers:
 | `lvm-dap-run`, binned 6109 (node 2, loaded) | 28:13-28:26 wall, 0.95 GB max RSS | 2:57-3:20 wall, 1.41 GB max RSS |
 | `lvm-dap-conf`, binned 9379 (LMC) | 1:47:07 wall, 1.01 GB | 19:20 wall, 1.49 GB |
 
-The port is not yet optimised: compiler options and profiling are planned after the port is complete.
+No optimisation beyond the replication of Python was made. Profiling and compiler tuning are left to maintenance releases.
 
 ## Tools that stay in Python
 

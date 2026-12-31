@@ -6,6 +6,8 @@ listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
 ## 3.2.4 (2026-12-31)
 
+- Final release of the port (owner decision of 2026-12-31): README and manual state that the port is complete;
+  later changes will be maintenance releases. No code change.
 - Figures (rebuild of 3.2.4, same version by owner decision): the Rizzma fibre maps keep the sky aspect
   1/cos(Dec) of matplotlib's `set_aspect(_sky_map_aspect, adjustable='box')` (the axes box is sized to it; before,
   an equal aspect in degrees compressed RA by cos(Dec), a factor of 3 at Dec -71), and the markers keep the bin
