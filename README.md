@@ -19,7 +19,10 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 
 ## Current release
 
-Version 3.2.1 is the current release and the recommended Rust version.
+Version 3.2.2 is the current release and the recommended Rust version.
+Release 3.2.2 sets the rest wavelength of [S III] 9069 to 9069.00 A (Python 2.1.6: 9068.60), which removes a velocity
+offset of +11 to +15 km/s against Halpha; the columns become `*_[SIII]_9069.00_*`. It needs the legacy tree
+`legacy-8d55494-siii9069` (made by `deploy/make-legacy-tree.sh`) as `LVMDAP_SOURCE_ROOT`.
 Release 3.2.1 cleans the Gaia stars of the Local Volume refit with the first-pass stellar models (Python 2.1.6,
 sdss/lvmdap fac00ed): the stellar model of the fibre minus that of at least 3 star-free neighbours, only where the
 star is above 10% of the flux, and the subtracted stars are kept in the MODEL.
@@ -47,6 +50,12 @@ collects saved spectral fits, RGB maps, aperture diagnostics, numerical
 comparisons and performance measurements. The
 [Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
 and the scope of the evidence.
+
+### Version 3.2.2
+
+- [S III] 9069 at 9069.00 A in the full and strong line lists and in the redshift reference lines ([S III] 9531 at
+  9530.98 there). Binned Rosette 6109: v([S III] 9069) - v(Halpha) goes from +11.2 to -1.8 km/s (NP), with the
+  same flux (median ratio 0.9997). PEK ties H I 9015 to [S III] 9069, so its PEK velocity moves with it.
 
 ### Version 3.2.1
 
@@ -236,11 +245,11 @@ and the paths of the run.
 
 ## Deployment and validation status
 
-The verified 3.2.1 bundle is installed on node E, node A, node B,
+The verified 3.2.2 bundle and its legacy tree `legacy-8d55494-siii9069` are installed on node E, node A, node B,
 node C, node D, node F, the report host and the Slurm controller, alongside the earlier releases for
 rollback (3.1.0 included). The the Slurm controller schedulers of this release are
-`release-3.2.1/run_lvm_dap_rust_v321{,_bin}.pl` (job names `LVMRUST321_140_<id>` and
-`LVMRUST321_BIN_<id>`, directories `.../1.4.0-alpha{,-bin}/3.2.1/`). Older hosts use the private release runtime described in
+`release-3.2.2/run_lvm_dap_rust_v322{,_bin}.pl` (job names `LVMRUST322_140_<id>` and
+`LVMRUST322_BIN_<id>`, directories `.../1.4.0-alpha{,-bin}/3.2.2/`). Older hosts use the private release runtime described in
 [deployment](deploy/README.md). The the Slurm controller planners generate
 binned and unbinned Slurm jobs that pass the production configuration.
 Binned jobs read only the Rust-binned SFrames

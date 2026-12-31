@@ -2,11 +2,16 @@ Validation and deployment
 =========================
 
 Release binaries are installed separately from the Python
-environment. The current release is 3.2.1, installed on all cluster hosts
-under ``~/.local/opt/lvmdap-rust/3.2.1`` with 3.1.4, 3.1.3, 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
+environment. The current release is 3.2.2, installed on all cluster hosts
+under ``~/.local/opt/lvmdap-rust/3.2.2`` with 3.2.1, 3.1.4, 3.1.3, 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
 bundle includes ``lvm-dap-run``, ``lvm-dap-conf``, ``lvm-dap-clean-st-mw``,
 ``lvm-dap-yaml-set-z``, ``lvm-dap-pointing-type``, ``lvm-dap-sim``,
 ``lvm-dap-3dcube-gen`` and ``lvm-dap-bin-frame``.
+
+Release 3.2.2 sets the rest wavelength of [S III] 9069 to 9069.00 A in the line lists (Python 2.1.6: 9068.60
+and 9068.62), which removes a velocity offset of +11 to +15 km/s against Halpha. The lists are in the legacy tree
+``~/.local/opt/lvmdap-rust/legacy-8d55494-siii9069`` (``deploy/make-legacy-tree.sh``), used as
+``LVMDAP_SOURCE_ROOT`` by the 3.2.2 schedulers. The pinned tree ``legacy-8d55494`` reproduces 9068.60.
 
 Release 3.2.1 follows Python 2.1.6 (sdss/lvmdap fac00ed, 7bb40c3) in the Local Volume refit: the Gaia
 stars are subtracted with the first-pass stellar models (``lv_star_cleaning_method: guess``). The fibre's

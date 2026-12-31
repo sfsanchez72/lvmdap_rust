@@ -3412,3 +3412,33 @@ Owner rule of 29 Dec 2026, Python 2.1.6 commit ab624ab (sdss/lvmdap,
   7bb40c3 (sdss/lvmdap), so the default products equal Python. Evidence (IC 1613 binned, `analysis/lvstar_3489_results/`):
   the fallback took fibres 73, 76, 79 and 82 (threshold 8.69). Their residual scatter at 5000-9000 Å was 0.99-1.00 times
   the pure guess, and 1.24 times for fibre 76 (the brightest star); the Python session found 2.41 for fibre 76.
+
+## 2026-12-30 · Inject-and-recover with release 3.2.1
+
+Repetition of the 3.1.4 inject-and-recover runs (same Rust-binned frames 3489, 6101, 9379, sim.yaml, pipeline seed
+2612281608 and noise seeds) with release 3.2.1 (sim.yaml plus the 3.2.x keys of the release YAML). Results in
+analysis/sim_recovery_results/*-v321.csv; script analysis/sim_recovery_chain321.sh.
+
+- 9379 (LMC, stellar_sigma_cloud 90 km/s): Balmer bias within +-0.014 and robust scatter 0.002-0.075, as with 3.1.4.
+  Truth fits 3.2.1/3.1.4 median BEST C01 flux ratio 0.996 (Hdelta) to 0.999 (Halpha).
+- 3489 and 6101 (LV, star cleaning from the first-pass models): noise dominated as with 3.1.4; the differences lie
+  within the robust scatter (0.36 to 3.4).
+- 6101 K=2: the LV refit stops with "Cannot identify the MW component from the two BEST Halpha velocities", as with 3.1.4.
+
+## 2026-12-30 · Release 3.2.2: rest wavelength of [S III] 9069 (deliberate deviation from Python 2.1.6)
+
+Owner note lvmdap_ver2/AI/NOTE_RUST_SIII9069_wavelength.md; owner decision to change it in Rust. Python 2.1.6 keeps
+9068.60 (full list) and 9068.62 (strong list); the measured velocities of this line are 11-15 km/s above Halpha while
+[S III] 9530.98 and the Paschen lines are not shifted.
+
+- Line lists: legacy tree legacy-8d55494-siii9069 (deploy/make-legacy-tree.sh from the pinned tree; only line 228 of
+  emission_lines_long_list.LVM and line 18 of emission_lines_strong.LVM change, to 9069.00). SIII_LVM_9060.config
+  already uses 9069.
+- src/redshift.rs REFERENCE_LINES: [S III] 9069 at 9069.0 and [S III] 9531 at 9530.98 (were 9068.62 and 9530.62).
+- Columns renamed *_[SIII]_9068.60_* -> *_[SIII]_9069.00_*. Parity with Python 2.1.6 differs in this line only (and in
+  lines tied to it, below). tests/extra/dap_compare_figures.py and lvmdap_helix_figures.py keep 9068.60 because they
+  read Python 2.1.6 products.
+- Test (binned Rosette 6109, same YAML and inputs as the 3.1.4 replay, job 68619): v([S III] 9069) - v(Halpha) median
+  +11.2 -> -1.8 km/s (NP), +10.9 -> -1.8 (PEK), +11.1 -> -2.1 (BEST); [S III] 9069 flux median ratio 0.9997 (NP), Halpha
+  1.0000. PEK ties H I 9015 to [S III] 9069: its PEK offset moves from +10.9 to -1.8 km/s. analysis/siii9069_results.
+- Library tests: 58 pass; npcompat::blas_ddot_matches_emulation fails also on 3.2.1 (environment, pre-existing).

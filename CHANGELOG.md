@@ -4,6 +4,18 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on th
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.2.2 (2026-12-30)
+
+- Rest wavelength of [S III] 9069 set to 9069.00 A (Python 2.1.6: 9068.60 in the full list, 9068.62 in the strong
+  list). The measured velocities of this line were 11-15 km/s above those of Halpha in the Rosette, the Helix and
+  the LMC, while [S III] 9530.98 and the Paschen lines 9015, 9229 and 9546 are not shifted.
+  - Line lists: legacy tree `legacy-8d55494-siii9069`, made from the pinned 2.1.6 `_legacy` by
+    `deploy/make-legacy-tree.sh` (both lists together; the strong lines are matched to the full list within 0.05 A).
+    Use it as `LVMDAP_SOURCE_ROOT`; the pinned tree reproduces 9068.60.
+  - `src/redshift.rs` reference lines: [S III] 9069 at 9069.0 and [S III] 9531 at 9530.98 (was 9068.62 and 9530.62).
+  - Columns are renamed from `*_[SIII]_9068.60_*` to `*_[SIII]_9069.00_*`. Parity with Python 2.1.6 differs in
+    this line only. For earlier products, v_corrected = v - 13.2 km/s.
+
 ## 3.2.1 (2026-12-30)
 
 Follows the Local Volume star cleaning of Python 2.1.6 (sdss/lvmdap fac00ed, owner's main version since 2026-12-30).
