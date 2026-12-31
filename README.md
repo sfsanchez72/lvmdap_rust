@@ -20,7 +20,7 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 ## Project status
 
 The port is complete. Version 3.2.4 (31 December 2026) is the final release of the port and the
-version used for the binned LVM production on the the Slurm controller cluster. It implements the full functional inventory of
+version used for the binned LVM production with Slurm. It implements the full functional inventory of
 Python LVM-DAP 2.1.6, including the later Python 2.1.6 revisions listed below. The evidence and its limits are given
 in the validation table below and in the Rust manuscript. Later changes will be maintenance releases that follow
 the Python 2.1.6 branch.
