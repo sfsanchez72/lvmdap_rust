@@ -6,6 +6,11 @@ listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
 ## 3.2.4 (2026-12-31)
 
+- Figures (rebuild of 3.2.4, same version by owner decision): the Rizzma fibre maps keep the sky aspect
+  1/cos(Dec) of matplotlib's `set_aspect(_sky_map_aspect, adjustable='box')` (the axes box is sized to it; before,
+  an equal aspect in degrees compressed RA by cos(Dec), a factor of 3 at Dec -71), and the markers keep the bin
+  aperture in that box. Rizzma figures are written as PNG when `out-plot-format: png` (the default), as Python;
+  Kuva figures and documents assembled from several figures stay SVG.
 - BEST degenerate blends, second version of the rule (Python 2.1.6 cdb6bfa): when the brightest line of a degenerate
   group has less than `best_degenerate_min_visible` (now 0.1) of its profile unmasked, there is no measurement and
   all the lines of the group become NaN (flag 4). 3.2.3 kept the fitted values, which are extrapolations. The error

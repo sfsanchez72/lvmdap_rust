@@ -1477,7 +1477,7 @@ fn render_joint_rizzma(figure: &ConsistencyFigure) -> String {
 
     ax.set_xlim(figure.x_range.0, figure.x_range.1);
     ax.set_ylim(figure.y_range.0, figure.y_range.1);
-    fig.to_svg()
+    crate::plot_backend::rizzma_svg(&fig)
 }
 
 #[cfg(feature = "rizzma")]
@@ -1513,7 +1513,7 @@ fn render_marginal_x_rizzma(figure: &ConsistencyFigure) -> String {
     }
 
     ax.set_xlim(figure.x_range.0, figure.x_range.1);
-    fig.to_svg()
+    crate::plot_backend::rizzma_svg(&fig)
 }
 
 #[cfg(feature = "rizzma")]
@@ -1549,7 +1549,7 @@ fn render_marginal_y_rizzma(figure: &ConsistencyFigure) -> String {
     }
 
     ax.set_ylim(figure.y_range.0, figure.y_range.1);
-    fig.to_svg()
+    crate::plot_backend::rizzma_svg(&fig)
 }
 
 /// Renders the numerical figure data with Rizzma single-panel calls and composes the explicit

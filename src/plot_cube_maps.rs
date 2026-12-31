@@ -131,7 +131,7 @@ pub fn map_svg_rizzma(map: &Pixels, nx: usize, ny: usize, unit: &str, desc: &str
     ax.imshow(&image, ny, nx).cmap("viridis").vmin(vmin).vmax(vmax);
     ax.set_aspect_equal();
     let _ = ax.colorbar(Mappable::Image(0));
-    Ok(Some(figure.to_svg()))
+    Ok(Some(crate::plot_backend::rizzma_svg(&figure)))
 }
 
 /// `_plot_SSP_maps`: (file stem, SVG) per non-empty map, in the order of `planes`.

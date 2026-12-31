@@ -316,5 +316,5 @@ pub fn render_rizzma(f: &CcfFigure) -> String {
             ax.set_ylim(0.0, 1.0);
         }
     }
-    figure.to_svg()
+    crate::plot_backend::rizzma_svg(&figure)
 }

@@ -171,17 +171,28 @@ pub fn render(f: &MapFigure) -> String {
     crate::plot_dispatch!(render_kuva(f), render_rizzma(f))
 }
 
-/// Marker diameter in points for a diameter in data (Dec) units, inside the 0.80 x 0.80 axes rectangle that the Rizzma
-/// map figures use. With an equal aspect the box shrinks to the tighter axis, as matplotlib's adjustable box does.
-/// NOTE(rizzma): Rizzma 1.14.1 has only an equal aspect, not `_sky_map_aspect`; at LVM declinations the difference
-/// is below one per cent of the marker size except near the poles.
+/// Axes rectangle (left, bottom, width, height in figure fractions) of a Rizzma map figure. Rizzma 1.14.1 has only an
+/// equal aspect, so matplotlib's `set_aspect(aspect, adjustable='box')` (anchor 'C') is emulated by shrinking the
+/// 0.80 x 0.80 rectangle at (0.12, 0.12) to height/width = aspect * yrange / xrange, centred. `aspect` None is
+/// matplotlib 'auto' (the full rectangle). With `_sky_map_aspect` = 1/cos(median Dec) the map has equal angular
+/// scales on the sky; an equal aspect in degrees compresses RA by cos(Dec) (a factor of 2.9 at Dec -70).
 #[cfg(feature = "rizzma")]
-fn rizzma_marker_points(diameter: f64, figsize: (f64, f64), xlim: (f64, f64), ylim: (f64, f64), equal: bool) -> f64 {
-    let (w, h) = (0.80 * figsize.0 * 72.0, 0.80 * figsize.1 * 72.0);
+fn rizzma_map_box(figsize: (f64, f64), xlim: (f64, f64), ylim: (f64, f64), aspect: Option<f64>) -> (f64, f64, f64, f64) {
+    let (w, h) = (0.80 * figsize.0, 0.80 * figsize.1);
     let (xs, ys) = ((xlim.1 - xlim.0).abs(), (ylim.1 - ylim.0).abs());
-    if !(diameter.is_finite() && xs > 0.0 && ys > 0.0) { return 4.0; }
-    let per_unit = if equal { (w / xs).min(h / ys) } else { h / ys };
-    diameter * per_unit
+    let a = match aspect { Some(a) if a.is_finite() && a > 0.0 && xs > 0.0 && ys > 0.0 => a, _ => return (0.12, 0.12, 0.80, 0.80) };
+    let ratio = a * ys / xs;
+    let (bw, bh) = if ratio > h / w { (h / ratio, h) } else { (w, w * ratio) };
+    let (fw, fh) = (bw / figsize.0, bh / figsize.1);
+    (0.12 + (0.80 - fw) / 2.0, 0.12 + (0.80 - fh) / 2.0, fw, fh)
+}
+
+/// Marker diameter in points for a diameter in data (Dec) units inside the axes rectangle `bx` of [`rizzma_map_box`].
+#[cfg(feature = "rizzma")]
+fn rizzma_marker_points(diameter: f64, figsize: (f64, f64), ylim: (f64, f64), bx: (f64, f64, f64, f64)) -> f64 {
+    let ys = (ylim.1 - ylim.0).abs();
+    if !(diameter.is_finite() && ys > 0.0) { return 4.0; }
+    diameter * bx.3 * figsize.1 * 72.0 / ys
 }
 
 /// Rizzma SVG of a [`MapFigure`].
@@ -191,16 +202,16 @@ pub fn render_rizzma(f: &MapFigure) -> String {
     let hex = |c: &[f64; 4]| format!("#{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
     let colors: Vec<Rgba> = f.rgba.iter().map(|c| Rgba::from_hex(hex(c).as_str()).expect("hexadecimal colour")).collect();
     let mut figure = Figure::new(f.figsize.0, f.figsize.1);
-    let ax = figure.add_axes(0.12, 0.12, 0.80, 0.80);
+    let bx = rizzma_map_box(f.figsize, f.xlim, f.ylim, Some(f.aspect));
+    let ax = figure.add_axes(bx.0, bx.1, bx.2, bx.3);
     ax.set_title(f.cbar_label.as_str());
     ax.set_xlabel(f.xlabel.as_str());
     ax.set_ylabel(f.ylabel.as_str());
     ax.set_xlim(f.xlim.0, f.xlim.1);
     ax.set_ylim(f.ylim.0, f.ylim.1);
-    ax.set_aspect_equal();
     // Binned frames: the marker covers the bin aperture (Python `_map_marker_diameter` with `size_data`).
-    ax.scatter(&f.x, &f.y).set_sizes(vec![rizzma_marker_points(f.diameter, f.figsize, f.xlim, f.ylim, true)]).set_facecolors(colors);
-    figure.to_svg()
+    ax.scatter(&f.x, &f.y).set_sizes(vec![rizzma_marker_points(f.diameter, f.figsize, f.ylim, bx)]).set_facecolors(colors);
+    crate::plot_backend::rizzma_svg(&figure)
 }
 
 /// NumPy `x ** gamma` for a float64 array and a Python float exponent (`fast_scalar_power`: 1, -1, 0, 0.5 and 2 are
@@ -353,18 +364,16 @@ pub fn render_rgb_rizzma(f: &RgbFigure) -> String {
     let colors: Vec<Rgba> = f.colors.iter().map(|c| Rgba::from_hex(hex(c).as_str()).expect("hexadecimal colour")).collect();
     let title = f.texts.iter().map(|t| t.2.clone()).collect::<Vec<_>>().join(" / ");
     let mut figure = Figure::new(f.figsize.0, f.figsize.1);
-    let ax = figure.add_axes(0.12, 0.12, 0.80, 0.80);
+    let bx = rizzma_map_box(f.figsize, f.xlim, f.ylim, f.aspect);
+    let ax = figure.add_axes(bx.0, bx.1, bx.2, bx.3);
     ax.set_title(title.as_str());
     ax.set_xlabel(f.xlabel.as_str());
     ax.set_ylabel(f.ylabel.as_str());
     ax.set_xlim(f.xlim.0, f.xlim.1);
     ax.set_ylim(f.ylim.0, f.ylim.1);
-    if f.aspect.is_some() {
-        ax.set_aspect_equal();
-    }
     // Binned frames: the marker covers the bin aperture (Python `_map_marker_diameter` with `size_data`).
-    ax.scatter(&f.x, &f.y).set_sizes(vec![rizzma_marker_points(f.diameter, f.figsize, f.xlim, f.ylim, f.aspect.is_some())]).set_facecolors(colors);
-    figure.to_svg()
+    ax.scatter(&f.x, &f.y).set_sizes(vec![rizzma_marker_points(f.diameter, f.figsize, f.ylim, bx)]).set_facecolors(colors);
+    crate::plot_backend::rizzma_svg(&figure)
 }
 
 /// What `dap_tools.plotty(line_dict, vmin, vmax, title, filename, size=30)` hands to matplotlib.
@@ -456,5 +465,40 @@ pub fn render_plotty_rizzma(f: &PlottyFigure) -> String {
     ax.set_aspect_equal();
     // matplotlib `s` is the marker area in points squared; Rizzma takes the diameter in points.
     ax.scatter(&f.x, &f.y).set_sizes(vec![f.size.sqrt()]).set_facecolors(colors);
-    figure.to_svg()
+    crate::plot_backend::rizzma_svg(&figure)
+}
+
+#[cfg(all(test, feature = "rizzma"))]
+mod rizzma_map_box_tests {
+    use super::*;
+
+    #[test]
+    fn sky_aspect_makes_a_square_box_for_a_round_field() {
+        // a field 0.46 deg in Dec and 0.46/cos(-71 deg) in RA is round on the sky
+        let a = 1.0 / (-71.0f64).to_radians().cos();
+        let bx = rizzma_map_box((8.0, 8.0), (10.0 + 0.46 * a, 10.0), (-71.23, -70.77), Some(a));
+        assert!((bx.2 - bx.3).abs() < 1e-9, "{bx:?}");
+        assert!((bx.0 - 0.12).abs() < 1e-9 && (bx.1 - 0.12).abs() < 1e-9);
+        // 'auto' keeps the full rectangle
+        assert_eq!(rizzma_map_box((8.0, 8.0), (1.0, 0.0), (0.0, 3.0), None), (0.12, 0.12, 0.80, 0.80));
+    }
+
+    /// Draw a map from `LVMDAP_MAP_CSV` (ra,dec,value) into `LVMDAP_MAP_OUT` (binned, bin_size 19) as PNG and SVG.
+    #[test]
+    #[ignore]
+    fn draw_map_from_csv() {
+        let (Ok(csv), Ok(out)) = (std::env::var("LVMDAP_MAP_CSV"), std::env::var("LVMDAP_MAP_OUT")) else { return };
+        let (mut ra, mut dec, mut c) = (vec![], vec![], vec![]);
+        for l in std::fs::read_to_string(csv).unwrap().lines() {
+            let v: Vec<f64> = l.split(',').map(|x| x.trim().parse().unwrap_or(f64::NAN)).collect();
+            ra.push(v[0]); dec.push(v[1]); c.push(v[2]);
+        }
+        let o = map_figure(&ra, &dec, &c, "flux_Halpha_6562.85", 0.0, 0.0, None, "map_test", "plasma", 8.0, &out, "png",
+                           0.3, 1.0, 19.0, false).unwrap();
+        let f = o.fig.unwrap();
+        crate::plot_backend::set_png(true);
+        let svg = render_rizzma(&f);
+        crate::plot_backend::write_figure(&f.filename, &svg).unwrap();
+        std::fs::write(std::path::Path::new(&f.filename).with_extension("svg"), svg).unwrap();
+    }
 }

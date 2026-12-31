@@ -171,5 +171,5 @@ pub fn render_rizzma(f: &DiagFigure) -> String {
         // but the listed signatures expose no legend fontsize or ncol controls.
         ax.legend_at(entries, LegendLocation::UpperLeft);
     }
-    figure.to_svg()
+    crate::plot_backend::rizzma_svg(&figure)
 }

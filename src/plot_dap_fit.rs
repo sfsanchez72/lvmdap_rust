@@ -911,7 +911,7 @@ pub fn plot_dap_fit_rizzma(
             .set_color(rizzma_rgba(color))
             .set_linewidth(1.0);
 
-        let svg = figure.to_svg();
+        let svg = crate::plot_backend::rizzma_svg(&figure);
         embedded.push(embed_panel(
             &svg,
             &format!("p{panel_index}"),
@@ -1107,7 +1107,7 @@ pub fn plot_dap_fit_rizzma(
                         .set_linewidth(1.5);
                 }
 
-                let svg = figure.to_svg();
+                let svg = crate::plot_backend::rizzma_svg(&figure);
                 embedded.push(embed_panel(
                     &svg,
                     &format!("p{panel_index}"),
@@ -1223,7 +1223,7 @@ pub fn plot_dap_fit_rizzma(
                     }
                 }
 
-                let svg = figure.to_svg();
+                let svg = crate::plot_backend::rizzma_svg(&figure);
                 embedded.push(embed_panel(
                     &svg,
                     &format!("p{panel_index}"),

@@ -805,7 +805,7 @@ fn render_joint_panel_rizzma(fig: &HistogramFigureData) -> String {
     // signatures; set_title is used as the closest available call.
     ax.set_title(subtitle);
 
-    figure.to_svg()
+    crate::plot_backend::rizzma_svg(&figure)
 }
 
 #[cfg(feature = "rizzma")]
@@ -898,7 +898,7 @@ fn render_marginal_rizzma(
         }
     }
 
-    figure.to_svg()
+    crate::plot_backend::rizzma_svg(&figure)
 }
 
 #[cfg(feature = "rizzma")]

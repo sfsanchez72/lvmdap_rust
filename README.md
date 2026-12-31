@@ -321,7 +321,9 @@ Limitations of sigma*:
 - The simulated stars and the fit use the same RSPs, so these errors are lower limits for real stars.
 - The LMC and SMC (sigma* about 20 and 27.5 km/s) are inside the 30 km/s limit but unresolved, so sigma*
   cannot be measured per fibre.
-- In rare cases the search returns a value above the limit (84.6 km/s in one fibre of exposure 3489).
+- Values above 30 km/s come from the passes with a wider limit, not from the 30 km/s search: in exposure 3489
+  (IC 1613) all first-pass values are below 30 km/s, and 90 of 97 final values exceed it under the 300 km/s limit
+  of the Local Volume refit. (An earlier README quoted 84.6 km/s in one fibre; no saved product contains it.)
 - Limits by pointing type: Milky Way pointings keep 30 km/s, which gives the best Balmer fluxes. The Local Volume
   refit widens `sigma` to 300 km/s (stars and gas), as in Python. The Magellanic Clouds take
   `stellar_sigma_cloud: [30, 10, 0.1, 90]`, set by `lvm-dap-run` (owner decision of 2026-12-30; Rust only for now; the packaged `stellar_sigma`

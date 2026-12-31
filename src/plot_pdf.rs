@@ -475,7 +475,7 @@ pub fn render_rizzma(f: &PdfFigure) -> Vec<String> {
         }
     }
     if has_legend { ax.legend_auto(); }
-    let mut out = vec![figure.to_svg()];
+    let mut out = vec![crate::plot_backend::rizzma_svg(&figure)];
     let fallback = f.contours.get(1).map(|c| color_to_rgba(&c.color, None)).unwrap_or(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 });
     for p in [&f.top, &f.right].into_iter().flatten() {
         let pts: Vec<(f64, f64)> = p.x.iter().zip(&p.y).filter(|(a, b)| a.is_finite() && b.is_finite()).map(|(&a, &b)| (a, b)).collect();
@@ -485,7 +485,7 @@ pub fn render_rizzma(f: &PdfFigure) -> Vec<String> {
         ax.set_xlim(p.xlim.0, p.xlim.1);
         ax.set_ylim(p.ylim.0, p.ylim.1);
         ax.plot(&px, &py).set_color(Rgba { r: fallback.r, g: fallback.g, b: fallback.b, a: fallback.a });
-        out.push(fig.to_svg());
+        out.push(crate::plot_backend::rizzma_svg(&fig));
     }
     out
 }

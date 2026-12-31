@@ -660,7 +660,7 @@ pub fn render_final_resume_svg_rizzma(
             line.set_dashes(Some((0.0, dashed_pattern.clone())));
         }
     }
-    let spectral_svg = spectral_figure.to_svg();
+    let spectral_svg = crate::plot_backend::rizzma_svg(&spectral_figure);
 
     // Heatmap panel.  Kuva receives the rows in reverse order; Rizzma's imshow
     // needs the opposite row order, which is the stored descending-metallicity
@@ -726,7 +726,7 @@ pub fn render_final_resume_svg_rizzma(
             }
         }
     }
-    let heatmap_svg = heatmap_figure.to_svg();
+    let heatmap_svg = crate::plot_backend::rizzma_svg(&heatmap_figure);
 
     let mut outer = String::new();
     outer.push_str(&format!(

@@ -3473,3 +3473,16 @@ flag 3, as in the note. Ported test_best_table cases (0, 2, 3, 6 masked pixels).
 Gaia cache centre check (31 Dec, all 18,330 entries vs the Rust centre): 6,600 exact, 11,724 within 5 arcsec (median
 0.24 arcsec, now reused), 6 beyond 5 arcsec (exposures 24198, 27750, 43518, 46077, 22228, 24121; 0.9 deg to 357 deg):
 their entries are for another position and are not reused; a run of these frames queries the archive.
+
+## 2026-12-31 · 3.2.4 rebuild: Rizzma map aspect and PNG output
+
+- Owner: the map axes were not square. Rizzma 1.14.1 has only an equal aspect; render_rizzma and render_rgb_rizzma
+  used it in degrees, so RA was compressed by cos(Dec) (frame 62233, Dec -71: box 640 x 219 px). Now the axes box
+  is sized to aspect * yrange / xrange with aspect = _sky_map_aspect (matplotlib adjustable='box', anchor C), and the
+  marker diameter (Python _map_marker_diameter, bin spacing) is converted with that box. Checked on 62233: square box,
+  markers touching at the bin spacing.
+- PNG: plot_backend::rizzma_svg keeps the PNG of each Rizzma figure (Figure::encode_png) under the hash of its SVG
+  when out_plot_format is png; write_figure writes it at the reference path. Documents assembled from several SVGs and
+  Kuva figures stay SVG. Colour limits unchanged (2nd-98th percentiles for maps, 99th per RGB channel, as Python).
+- Owner decision: same version number 3.2.4 (tag v3.2.4 unchanged at the earlier snapshot; the rebuild is identified
+  by its commit in `lvm-dap --version`); the earlier 3.2.4 install is kept on each host as 3.2.4-d6c2760.

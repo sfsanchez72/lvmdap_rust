@@ -471,5 +471,5 @@ pub fn render_rizzma(f: &SpecFigure) -> String {
         }
     }
 
-    figure.to_svg()
+    crate::plot_backend::rizzma_svg(&figure)
 }

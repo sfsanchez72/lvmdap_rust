@@ -914,7 +914,7 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
                         let png = fig.output.clone().unwrap_or_default();
                         #[cfg(feature = "plots")]
                         {
-                            if let Err(e) = std::fs::write(crate::plot_vel_map::svg_path(&png), crate::plot_stellar_ccf::render(&fig)) {
+                            if let Err(e) = crate::plot_backend::write_figure(&png, &crate::plot_stellar_ccf::render(&fig)) {
                                 let code = e.raw_os_error().unwrap_or(0);
                                 let kind = if e.kind() == std::io::ErrorKind::NotFound { "FileNotFoundError" } else if e.kind() == std::io::ErrorKind::PermissionDenied { "PermissionError" } else { "OSError" };
                                 let msg = match code { 2 => "No such file or directory".to_string(), 13 => "Permission denied".to_string(), _ => e.to_string() };

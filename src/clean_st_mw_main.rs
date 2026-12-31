@@ -547,6 +547,7 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     if do_plots == 1 {
         let fig_type = match dict_get(&yaml_config, "out_plot_format") { None => "png".to_string(), Some(PyVal::Str(s)) => s.clone(),
                                                                           Some(o) => return Err(format!("Unsupported: out_plot_format {o:?}").into()) };
+        crate::plot_backend::select_format(&fig_type);
         crate::dap_conf::mw_foreground_maps(&out_dir.join(format!("{label}.dap{rsuf}")), &input_header, &out_dir.to_string_lossy(), &label, &fig_type)?;
     }
     Ok(0)

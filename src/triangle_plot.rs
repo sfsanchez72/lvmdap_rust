@@ -368,7 +368,7 @@ impl TriangleFigure {
                 }
             }
         }
-        figure.to_svg()
+        crate::plot_backend::rizzma_svg(&figure)
     }
 }
 

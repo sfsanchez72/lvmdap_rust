@@ -55,3 +55,60 @@ macro_rules! plot_dispatch {
     }};
 }
 
+
+// 3.2.5: PNG output of the Rizzma renderer. The renderers return the SVG document; when PNG output is selected
+// (`out_plot_format: png`), `rizzma_svg` also rasterizes the same figure and keeps the PNG under the hash of its
+// SVG. `write_figure` writes that PNG at the reference path when the SVG it receives is one of them; any other
+// SVG (Kuva, or a document assembled from several figures) is written as before, with the `.svg` extension.
+static PNG: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static RASTERS: std::cell::RefCell<Vec<(u64, Vec<u8>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Select PNG output for the Rizzma figures of the rest of the process.
+pub fn set_png(on: bool) { PNG.store(on, Ordering::SeqCst); }
+
+/// Apply an `out_plot_format` value (case-insensitive `png` selects PNG output).
+pub fn select_format(fmt: &str) { set_png(fmt.trim().eq_ignore_ascii_case("png")); }
+
+fn svg_key(svg: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    svg.hash(&mut h);
+    h.finish()
+}
+
+/// The SVG of a Rizzma figure; with PNG output selected the PNG of the same figure is kept for `write_figure`.
+#[cfg(feature = "rizzma")]
+pub fn rizzma_svg(figure: &rizzma::Figure) -> String {
+    let svg = figure.to_svg();
+    if PNG.load(Ordering::SeqCst) && !kuva_selected() {
+        if let Ok(png) = figure.encode_png() {
+            let key = svg_key(&svg);
+            RASTERS.with(|r| {
+                let mut r = r.borrow_mut();
+                if r.len() >= 64 { r.remove(0); }
+                r.push((key, png));
+            });
+        }
+    }
+    svg
+}
+
+/// Write a rendered figure for the reference path `path` (whose extension is the requested format): the kept PNG of
+/// this SVG at `path` with the `.png` extension when PNG output is selected, otherwise the SVG with `.svg`.
+pub fn write_figure(path: &str, svg: &str) -> std::io::Result<()> {
+    let p = std::path::Path::new(path);
+    if PNG.load(Ordering::SeqCst) {
+        let key = svg_key(svg);
+        let png = RASTERS.with(|r| {
+            let mut r = r.borrow_mut();
+            r.iter().position(|(k, _)| *k == key).map(|i| r.remove(i).1)
+        });
+        if let Some(png) = png {
+            return std::fs::write(p.with_extension("png"), png);
+        }
+    }
+    std::fs::write(p.with_extension("svg"), svg)
+}

@@ -172,5 +172,5 @@ pub fn render_ax_rizzma(spec: &AxSpec, x_label: &str, y_label: &str) -> String {
         ax.legend_at(entries, LegendLocation::UpperLeft);
     }
 
-    figure.to_svg()
+    crate::plot_backend::rizzma_svg(&figure)
 }

@@ -761,7 +761,7 @@ fn render_joint_panel_rizzma(fig: &DeltaFigureData) -> String {
         .imshow(&rows, nrows, ncols)
         .set_extent(extent)
         .cmap("viridis");
-    figure.to_svg()
+    crate::plot_backend::rizzma_svg(&figure)
 }
 
 fn render_top_marginal(fig: &DeltaFigureData) -> String {
@@ -820,7 +820,7 @@ fn render_marginal_rizzma(edges: &[f64], counts: &[u64], limits: [f64; 2], guide
         }
     }
 
-    figure.to_svg()
+    crate::plot_backend::rizzma_svg(&figure)
 }
 
 #[derive(Clone, Debug)]

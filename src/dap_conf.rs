@@ -211,6 +211,8 @@ pub fn stage_a(cmd_args: &[String], env: &Env, run_seed: &mut crate::rng::RunSee
         crate::dap_args::DapArgsOutcome::Exception(e) => return Err(e),
     };
     crate::plot_backend::select_from(ns.get("plot_backend"))?;
+    // 3.2.5: Rizzma figures in the requested format (PNG by default, as Python's `out_plot_format`).
+    if let Some(crate::pyyaml_dump::PyVal::Str(f)) = ns.get("out_plot_format") { crate::plot_backend::select_format(f); } else if ns.get("out_plot_format").is_none() { crate::plot_backend::select_format("png"); }
     crate::stellar_level::select_from(ns.get("adopted_model_renorm"))?;
     crate::stellar_level::select_negative_from(ns.get("negative_continuum_trend"))?;
     let mut replay_config: Vec<(String, PyVal)> =
@@ -3366,6 +3368,7 @@ pub fn stage_i(a: &mut StageA, d: &StageA2, dd: &StageD, f: &StageF, g: &mut Sta
     write_dap_tables(&crate::production_products::dap_product_hdus(&avg_hdus, &profile)?, &out_avg, crate::py_ns::py_int(ns.attr("output_float_precision")?)?, env.now)?;
     if crate::py_ns::py_int(ns.attr("do_plots")?)? == 1 {
         let out_plot_format = crate::pyyaml_dump::py_str(ns.attr("out_plot_format")?)?;
+        crate::plot_backend::select_format(&out_plot_format);
         // dap.py 2493-2537 (the in_cube case is refused above)
         final_maps(&out_file_dap, &hdr_0, &output_path, &label, &out_plot_format)?;
     }
@@ -3379,6 +3382,7 @@ pub fn stage_i(a: &mut StageA, d: &StageA2, dd: &StageD, f: &StageF, g: &mut Sta
     }
     if crate::py_ns::py_int(ns.attr("do_plots")?)? == 1 {
         let out_plot_format = crate::pyyaml_dump::py_str(ns.attr("out_plot_format")?)?;
+        crate::plot_backend::select_format(&out_plot_format);
         // dap.py 2542-2550
         let planes: Vec<f32> = f.output_model.iter().flat_map(|p| p.iter().flatten().copied()).collect();
         let pek: Option<Vec<f64>> = g.pek_model.as_ref().map(|m| m.iter().flatten().copied().collect());
@@ -3667,7 +3671,7 @@ pub(crate) fn mw_foreground_maps(dap_file: &std::path::Path, input_header: &crat
 
 fn save_figure(path: &str, svg: impl FnOnce() -> Option<String>) -> Result<(), String> {
     match svg() {
-        Some(s) => std::fs::write(crate::plot_vel_map::svg_path(path), s).map_err(|e| format!("OSError: {e}")),
+        Some(s) => crate::plot_backend::write_figure(path, &s).map_err(|e| format!("OSError: {e}")),
         None => {
             #[cfg(not(feature = "plots"))]
             plot_skipped(path);
