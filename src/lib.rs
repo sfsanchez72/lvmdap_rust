@@ -137,6 +137,7 @@ pub mod recipe_ports;
 pub mod gas_width_degen;
 pub mod lvm_artifacts;
 pub mod mw_line_groups;
+pub mod mw_donor;
 pub mod clean_frame_write;
 pub mod mw_archive;
 pub mod plot_backend;

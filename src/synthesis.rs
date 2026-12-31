@@ -1340,11 +1340,12 @@ impl StellarSynthesis {
 
     /// `_subtract_continuum(model, ratio_range=0.2, ratio_std=0.02)`.
     fn subtract_continuum(&mut self, model: &[f64]) -> Result<(), SynthError> { let _prof = crate::prof::scope("synthesis::subtract_continuum");
-        if model.iter().any(|&m| !(m > 0.0)) {
-            return Err(SynthError::Unsupported("D8: np.divide(res, model, where=model > 0) without out= in _subtract_continuum".into()));
-        }
+        // D8 owner decision of 25 Dec 2026 (get_ratio / SPS_subtract_continuum), extended on 31 Dec 2026 to this third
+        // copy of the expression: where the model is <= 0 (or NaN) the ratio is exactly 1,
+        // np.divide(res, model, out=np.zeros_like(res), where=model > 0) + 1. Python 2.1.6 leaves those entries
+        // uninitialised; Rust refused the fibre before.
         let s = self.spectra.as_ref().unwrap();
-        let ratio: Vec<f64> = s.raw_flux.iter().zip(model).map(|(f, m)| (f - m) / m + 1.0).collect();
+        let ratio: Vec<f64> = s.raw_flux.iter().zip(model).map(|(f, m)| if *m > 0.0 { (f - m) / m + 1.0 } else { 0.0 + 1.0 }).collect();
         let sm = match self.sigma_mean { None => { self.sigma_mean = Some(PyNum::Int(1)); 1.0 } Some(v) => v.f() };
         let s = self.spectra.as_ref().unwrap();
         let y_ratio = ratio_spline(&s.raw_wave, &ratio, 7.0, sm, true)?;

@@ -188,7 +188,7 @@ uninitialised memory with an explicit `Unsupported("D8: ...")` error:
 
 | Function | Uninitialised entries when | Rust |
 |---|---|---|
-| `StPopSynt._subtract_continuum` (`np.divide(res, model, where=model > 0)`) | any model pixel ≤ 0 or NaN | refused |
+| `StPopSynt._subtract_continuum` (`np.divide(res, model, where=model > 0)`) | any model pixel ≤ 0 or NaN | ratio 1 (owner decision of 25 Dec extended on 31 Dec 2026; see the end of the file) |
 | `StPopSynt._rescale` (`np.divide(..., where=model_joint != 0)`) | any joint-model pixel == 0 | refused |
 | `StellarSynthesis.rsp_single_fit` (four normalisations, `where=norm != 0`) | normalisation-window mean or median == 0 | refused |
 | `StellarSynthesis.get_ratio` / `SPS_subtract_continuum` (`where=model > 0`) | any model pixel ≤ 0 | refused when the ratio is used. The driver discards both `get_ratio` results in the below-cut branch, so those calls only need their errors replicated: Rust computes them with NaN in place of the undefined entries. |
@@ -3498,3 +3498,37 @@ Frame 62233 Halpha: limits 1256.6-12566.6 instead of 1291.8-10003.9.
 Map fonts (same decision): the title, axis labels and tick labels of the Rizzma fibre and RGB maps are 20 pt
 (`plot_backend::map_fontsize`, YAML `map_fontsize`), and the largest axes box is (0.17, 0.12, 0.78 x 0.78) instead of
 (0.12, 0.12, 0.80 x 0.80). Figures only.
+
+## 3.2.4 production fixes (31 Dec 2026, owner decisions; same version)
+
+- VOTable `unicodeChar` (src/gaia_tap.rs): read as text as astropy's UnicodeChar converter does (binary: UTF-16BE,
+  variable length in characters, fixed cells cut at the first NUL; never masked; BINARY2 null bitmap ignored as for
+  char). Before: refused as "numeric array column", which made every SIMBAD lookup fail (filter table). Checked
+  against astropy 5.3.4 on a test table (test unicode_char_binary).
+- MW component (src/mw_line_groups.rs `mw_component`): the Python ValueError "Cannot identify the MW component from
+  the two BEST Hα velocities" is replaced by a choice: the component with the smallest |median Hα velocity| among
+  those with finite values (tie: C01; none: C01) and a warning. Deliberate difference from Python 2.1.6 (owner).
+- NED unknown names (src/pointing_type.rs `in_services`): a RemoteServiceError containing "failed to resolve input
+  object name" (NED's current text) skips the galaxy like "no object found"; Python 2.1.6 re-raises it and the
+  pointing runs as MW. Test unresolved_name_is_skipped.
+- Lookup changes withdrawn from production (31 Dec 2026, owner): the unicodeChar reader and the NED "failed to resolve"
+  rule above are kept on branch lookup-fixes-20261231, not in the 3.2.4 build. With them, faint LEDA galaxies with
+  NED redshift 0.0 turn Milky Way pointings into Local Volume ones; the MW fallback after a failed lookup agrees with
+  2.1.6 (all 275 such frames: gas prior gaia / gaia-mixed). The LV catalogue (1974 rows, 171 added from 2.1.6) is the
+  reference. src/gaia_tap.rs and src/pointing_type.rs are back at 37d0829.
+- D8 extended (src/synthesis.rs `subtract_continuum`, `StPopSynt._subtract_continuum`): ratio exactly 1 where the
+  model is <= 0 or NaN, the owner rule of 25 Dec 2026 for get_ratio / SPS_subtract_continuum applied to the third copy
+  of the expression. 4 Local Volume frames (29 runs) stopped on the refusal.
+- MW model of the nearest pointing (src/mw_donor.rs, src/clean_st_mw_main.rs; owner decision of 31 Dec 2026, no
+  Python counterpart): when galaxy apertures exist and no background aperture is left, and the YAML sets
+  `mw_donor_table`, the MW measurements of every aperture are the BEST line means of the nearest pointing of the
+  table (great-circle distance from POSCIRA/POSCIDE, else the mean aperture position; same exposure excluded; MW rule
+  in `mw_donor_rules`, default gaia / gaia-mixed; finite positive Hα flux). The MW model, its variance and masks come
+  from `subtract_line_groups` on those values, as for measured apertures; the log names the donor exposure, distance
+  and rule. Without the key, the Python error as before. Table: 2.1.6 binned avg_ DAP files, AVG_PARAM_STATS BEST
+  means (the Slurm controller release-3.2.4/mw_donors/build_mw_donor_table.py).
+- MW donor, revised (31 Dec 2026, owner): the table is only an index (expnum, ra, dec, mwrule, mwresult, file
+  relative to the header ROOT or the YAML key `mw_donor_root`); the BEST line means are read from the nearest
+  pointing's avg_ file (AVG_PARAM_STATS, source BEST, `flux|vel|disp_<line>_best` mean, flux `error`). Up to the 10
+  nearest eligible pointings are tried for a finite positive Hα flux; otherwise the run stops with an error naming
+  them.

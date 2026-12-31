@@ -101,8 +101,16 @@ pub fn mw_component(header: &Header, hdus: &[(String, Header)], pt_second: Optio
             if !finite.is_empty() { velocities.push((component, crate::npcompat::np_median(&finite).abs())); }
         }
     }
+    // Owner decision (31 Dec 2026, Rust 3.2.4): the Python ValueError "Cannot identify the MW component from the two
+    // BEST Hα velocities" no longer stops the run. The component whose median Hα velocity is nearest the MW guess
+    // (0 km/s, the |median| compared above) is chosen among those with finite velocities; a tie keeps C01, and with no
+    // finite velocity C01 is used.
     if velocities.len() != 2 || velocities[0].1 == velocities[1].1 {
-        return Err("ValueError: Cannot identify the MW component from the two BEST Hα velocities".into());
+        let chosen = velocities.iter().fold(None::<(i64, f64)>, |b, &(c, v)| match b { Some((_, bv)) if bv <= v => b, _ => Some((c, v)) })
+            .map(|(c, _)| c).unwrap_or(1);
+        eprintln!("WARNING: the MW component could not be identified from two BEST Hα velocities ({} with finite values); \
+using C{chosen:02}, nearest the MW velocity guess", velocities.len());
+        return Ok(chosen);
     }
     Ok(if velocities[1].1 < velocities[0].1 { velocities[1].0 } else { velocities[0].0 })
 }

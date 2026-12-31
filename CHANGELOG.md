@@ -6,6 +6,21 @@ listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
 ## 3.2.4 (2026-12-31)
 
+- MW component of Local Volume refits (owner decision of 2026-12-31, same version): when the two BEST Hα velocities
+  cannot identify the MW component (no second component, or equal medians), the run no longer stops with the Python
+  ValueError; the component whose median Hα velocity is nearest the MW guess (0 km/s) is used, C01 when none has a
+  finite velocity. A warning names the choice.
+- Continuum ratio (owner decision of 2026-12-31, same version): the D8 rule of 25 Dec 2026 (ratio exactly 1 where the
+  stellar model is <= 0, in `get_ratio` and `SPS_subtract_continuum`) also applies to the third copy of the
+  expression, `StPopSynt._subtract_continuum` in the gas fit, which still refused those fibres (4 Local Volume frames).
+- Local Volume frames without MW background apertures (owner decision of 2026-12-31, same version): with the YAML key
+  `mw_donor_table`, `lvm-dap-clean-st-mw` takes the nearest Milky Way pointing (`mw_donor_rules`, default
+  `[gaia, gaia-mixed]`) of an index of the 2.1.6 binned `avg_` DAP files (expnum, ra, dec, MW rule, file), reads the
+  BEST line means (flux, velocity, dispersion, flux error) from its `avg_` file, and builds the MW model of every
+  aperture from them with the usual line-group subtraction, instead of stopping with "No MW background fibers
+  outside the detected galaxy region". If none of the 10 nearest pointings has a usable `avg_` file, or without the
+  key (joshua, which cannot read the products), the run stops as before. The the Slurm controller scheduler builds the index
+  (`mw_donors/build_mw_donor_table.py`, primary headers only) and adds the key to the frame YAMLs.
 - Stellar templates (owner decision of 2026-12-31): the production configuration uses the DESI RSP version 57
   (`desi-rsp-hotstars/desi-d57ts-obs-cl-342.fits` and `-36.fits`, Zenodo 10.5281/zenodo.25768488) instead of
   version 48. The 3.2.4 binned production was restarted from scratch with them; version 48 products were removed.

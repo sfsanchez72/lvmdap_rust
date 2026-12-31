@@ -340,14 +340,49 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     let (galaxy, halpha_velocity) = crate::clean_st_mw::galaxy_mask(&wave, &flat(&observed), &flat(&stellar), &residual, &flat(&mw_model), &err_tot,
                                                                     &mw_bad.iter().flatten().copied().collect::<Vec<_>>(), &flat(&lsf64), &band, z, vt)?;
     let background: Vec<bool> = (0..nrow).map(|i| model_rows[i] && !galaxy[i]).collect();
-    if galaxy.iter().any(|&g| g) && !background.iter().any(|&b| b) { return Err(perror("No MW background fibers outside the detected galaxy region")); }
-    let (m2, v2, b2, interpolated, missing) = crate::local_candidates::interpolate_mw_background::interpolate_mw_background(
-        &flat(&mw_model), &flat(&mw_variance), &mw_bad.iter().flatten().copied().collect::<Vec<_>>(), &background, &galaxy, nw);
-    mw_model = m2.chunks(nw).map(|c| c.iter().map(|&x| if mw_f32 { x as f32 as f64 } else { x }).collect()).collect();
-    mw_variance = v2.chunks(nw).map(|c| c.to_vec()).collect();
-    mw_bad = b2.chunks(nw).map(|c| c.iter().map(|&x| x != 0).collect()).collect();
-    println!("# LV foreground: {} galaxy fibers, {} MW donor fibers, {missing} wavelength samples without donors",
-             galaxy.iter().filter(|&&g| g).count(), background.iter().filter(|&&b| b).count());
+    let interpolated: Vec<u8>;
+    if galaxy.iter().any(|&g| g) && !background.iter().any(|&b| b) {
+        // Owner decision of 31 Dec 2026 (3.2.4): with `mw_donor_table` the MW model comes from the BEST line means of
+        // the nearest Milky Way pointing (src/mw_donor.rs) instead of the Python error; without it, the error.
+        let table = match dict_get(&yaml_config, "mw_donor_table") { Some(v) if truthy(v) && !matches!(v, PyVal::Str(s) if s == "None") => pystr(v)?, _ => return Err(perror("No MW background fibers outside the detected galaxy region")) };
+        let rules: Vec<String> = match dict_get(&yaml_config, "mw_donor_rules") {
+            None | Some(PyVal::None) => vec!["gaia".into(), "gaia-mixed".into()],
+            Some(PyVal::List(l)) => l.iter().map(pystr).collect::<Result<_, _>>()?,
+            Some(o) => vec![pystr(o)?],
+        };
+        let (cra, cdec) = crate::mw_donor::header_centre(&header0);
+        let (cra, cdec) = if cra.is_finite() && cdec.is_finite() { (cra, cdec) } else {
+            let fin = |v: &[f64]| { let f: Vec<f64> = v.iter().copied().filter(|x| x.is_finite()).collect(); if f.is_empty() { f64::NAN } else { f.iter().sum::<f64>() / f.len() as f64 } };
+            (fin(&gcol_f(gcol(&pt, "ra").ok_or("KeyError: 'ra'")?)), fin(&gcol_f(gcol(&pt, "dec").ok_or("KeyError: 'dec'")?)))
+        };
+        let expnum = match header0.get("EXPOSURE") { Some(Value::Int(i)) => Some(*i), _ => None };
+        let droot = match dict_get(&yaml_config, "mw_donor_root") { Some(v) if truthy(v) => Some(pystr(v)?), _ => None };
+        let donor = crate::mw_donor::nearest(Path::new(&crate::local_runner::py_expanduser(&table, env.environ)?), droot.as_deref(), cra, cdec, expnum, &rules)?;
+        let dtab = crate::mw_donor::donor_tab(&donor, component, nrow);
+        let rows_all: Vec<bool> = (0..nrow).map(|i| bad[i].iter().any(|&b| !b)).collect();
+        mw_model = vec![vec![0.0f64; nw]; nrow];
+        mw_variance = vec![vec![0.0f64; nw]; nrow];
+        mw_bad = bad.clone();
+        let mut dout = String::new();
+        let (dk, dd) = crate::mw_line_groups::subtract_line_groups(&wave, &mut mw_model, &base_error, &mut mw_variance, &mut mw_bad, &dtab, component, scale,
+                                                                   &rows_all, &lsf64, (s3, Some(sg)), yf("line_group_n_resolution", 3.0)?,
+                                                                   yf("line_group_window_n_sigma", 3.0)?, yf("lv_clean_subtract_n_sigma", 2.0)?, &mut dout)?;
+        print!("{dout}");
+        if mw_f32 { for row in mw_model.iter_mut() { for x in row.iter_mut() { *x = *x as f32 as f64; } } }
+        println!("# LV foreground: {} galaxy fibers, no MW background fibers; MW model from the nearest MW pointing {:08} \
+({:.3} deg, rule {}, {} lines from {}; line groups {dk} subtracted, {dd} below threshold)",
+                 galaxy.iter().filter(|&&g| g).count(), donor.expnum, donor.distance_deg, donor.mwrule, donor.lines.len(), donor.file.display());
+        interpolated = rows_all.iter().map(|&r| r as u8).collect();
+    } else {
+        let (m2, v2, b2, interp, missing) = crate::local_candidates::interpolate_mw_background::interpolate_mw_background(
+            &flat(&mw_model), &flat(&mw_variance), &mw_bad.iter().flatten().copied().collect::<Vec<_>>(), &background, &galaxy, nw);
+        mw_model = m2.chunks(nw).map(|c| c.iter().map(|&x| if mw_f32 { x as f32 as f64 } else { x }).collect()).collect();
+        mw_variance = v2.chunks(nw).map(|c| c.to_vec()).collect();
+        mw_bad = b2.chunks(nw).map(|c| c.iter().map(|&x| x != 0).collect()).collect();
+        println!("# LV foreground: {} galaxy fibers, {} MW donor fibers, {missing} wavelength samples without donors",
+                 galaxy.iter().filter(|&&g| g).count(), background.iter().filter(|&&b| b).count());
+        interpolated = interp.iter().map(|&x| (x != 0) as u8).collect();
+    }
     for i in 0..nrow { for k in 0..nw { bad[i][k] |= mw_bad[i][k]; } model_rows[i] |= interpolated[i] != 0; }
     let mut flux: Vec<Vec<f64>> = (0..nrow).map(|i| (0..nw).map(|k| observed[i][k] - mw_model[i][k]).collect()).collect();
     for i in 0..nrow { for k in 0..nw { variance[i][k] += mw_variance[i][k]; } }
