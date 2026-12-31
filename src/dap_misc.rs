@@ -77,9 +77,11 @@ pub fn np_percentile_linear<T: Real>(values: &[T], q: &[f64]) -> Result<Vec<f64>
     }).collect())
 }
 
-/// `_map_display_limits(values)`.
+/// `_map_display_limits(values)`, with the percentiles of [`crate::plot_backend::map_percentiles`]
+/// (Python: 2 and 98; Rust default 1 and 99, owner decision of 2026-12-31).
 pub fn map_display_limits<T: Real>(values: &[T]) -> Result<(f64, f64), PyError> {
-    let p = np_percentile_linear(values, &[2.0, 98.0])?;
+    let (plo, phi) = crate::plot_backend::map_percentiles();
+    let p = np_percentile_linear(values, &[plo, phi])?;
     let (mut lo, mut hi) = (p[0], p[1]);
     if lo == hi {
         let a = lo.abs();

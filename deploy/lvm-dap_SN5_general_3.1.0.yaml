@@ -1,8 +1,8 @@
 output_path: /storage/LVM/spectro/analysis/lvmdap/1.4.0-alpha/2.1.6/
 lvmdap_dir: /path/to/lvmdap  # lvm-dap-run writes the installed package location
-rsp-file: /storage/LVM/lvmdap/desi_templates/desi-d48ts-obs-cl-342.fits
+rsp-file: /storage/LVM/lvmdap/desi_templates/desi-rsp-hotstars/desi-d57ts-obs-cl-342.fits
 sigma-inst: 0.01
-rsp-nl-file: /storage/LVM/lvmdap/desi_templates/desi-d48ts-obs-cl-36.fits
+rsp-nl-file: /storage/LVM/lvmdap/desi_templates/desi-rsp-hotstars/desi-d57ts-obs-cl-36.fits
 input-fmt: rss
 redshift:
   -  0.0
@@ -198,3 +198,7 @@ best_degenerate_n_sigma: 2.0
 best_degenerate_min_visible: 0.1
 # 3.1.0: figure renderer, rizzma (default) or kuva
 plot_backend: rizzma
+# Colour scale of the maps: lower and upper percentiles (Python 2.1.6: [2, 98]).
+map_percentiles: [1, 99]
+# Font size (points) of the titles, axis labels and tick labels of the maps.
+map_fontsize: 20

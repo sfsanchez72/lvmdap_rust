@@ -112,3 +112,66 @@ pub fn write_figure(path: &str, svg: &str) -> std::io::Result<()> {
     }
     std::fs::write(p.with_extension("svg"), svg)
 }
+
+// Colour scale of the maps (owner decision of 2026-12-31): the lower and upper percentiles of the displayed values.
+// Python 2.1.6 uses 2 and 98 (`_map_display_limits`, `plot_cube_maps`, RGB maps); the Rust default is 1 and 99.
+// The config YAML key `map_percentiles: [lo, hi]` selects others (`[2, 98]` restores the Python figures).
+static MAP_PCT_LO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x3FF0_0000_0000_0000); // 1.0
+static MAP_PCT_HI: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x4058_C000_0000_0000); // 99.0
+
+/// The (lower, upper) percentiles of the map colour scale.
+pub fn map_percentiles() -> (f64, f64) {
+    (f64::from_bits(MAP_PCT_LO.load(Ordering::SeqCst)), f64::from_bits(MAP_PCT_HI.load(Ordering::SeqCst)))
+}
+
+/// Set the percentiles of the map colour scale for the rest of the process.
+pub fn set_map_percentiles(lo: f64, hi: f64) -> Result<(), String> {
+    if !(lo.is_finite() && hi.is_finite() && (0.0..=100.0).contains(&lo) && (0.0..=100.0).contains(&hi) && lo < hi) {
+        return Err(format!("ValueError: map_percentiles must be two values 0 <= lo < hi <= 100, not [{lo}, {hi}]"));
+    }
+    MAP_PCT_LO.store(lo.to_bits(), Ordering::SeqCst);
+    MAP_PCT_HI.store(hi.to_bits(), Ordering::SeqCst);
+    Ok(())
+}
+
+/// Apply a `map_percentiles` YAML value; an absent or null key keeps the current (default 1, 99) percentiles.
+pub fn select_map_percentiles(v: Option<&PyVal>) -> Result<(), String> {
+    let num = |v: &PyVal| match v { PyVal::Int(i) => Some(*i as f64), PyVal::Float(f) => Some(*f), _ => None };
+    match v {
+        None | Some(PyVal::None) => Ok(()),
+        Some(PyVal::List(l)) | Some(PyVal::Tuple(l)) if l.len() == 2 => match (num(&l[0]), num(&l[1])) {
+            (Some(lo), Some(hi)) => set_map_percentiles(lo, hi),
+            _ => Err("ValueError: map_percentiles must be two numbers".into()),
+        },
+        Some(_) => Err("ValueError: map_percentiles must be a list of two numbers [lo, hi]".into()),
+    }
+}
+
+// Font size of the map figures in points (owner decision of 2026-12-31): default 20; YAML key `map_fontsize`.
+static MAP_FONTSIZE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x4034_0000_0000_0000); // 20.0
+
+/// Font size (points) of the title, axis labels and tick labels of the map figures.
+pub fn map_fontsize() -> f64 { f64::from_bits(MAP_FONTSIZE.load(Ordering::SeqCst)) }
+
+/// Apply a `map_fontsize` YAML value; an absent or null key keeps the current (default 20) size.
+pub fn select_map_fontsize(v: Option<&PyVal>) -> Result<(), String> {
+    let fs = match v {
+        None | Some(PyVal::None) => return Ok(()),
+        Some(PyVal::Int(i)) => *i as f64,
+        Some(PyVal::Float(f)) => *f,
+        Some(_) => return Err("ValueError: map_fontsize must be a number".into()),
+    };
+    if !(fs.is_finite() && fs > 0.0 && fs <= 100.0) { return Err(format!("ValueError: map_fontsize must be in (0, 100], not {fs}")); }
+    MAP_FONTSIZE.store(fs.to_bits(), Ordering::SeqCst);
+    Ok(())
+}
+
+#[cfg(test)]
+mod map_percentile_tests {
+    #[test]
+    fn default_bits_are_1_and_99() {
+        assert_eq!(f64::from_bits(0x3FF0_0000_0000_0000), 1.0);
+        assert_eq!(f64::from_bits(0x4058_C000_0000_0000), 99.0);
+        assert_eq!(f64::from_bits(0x4034_0000_0000_0000), 20.0);
+    }
+}

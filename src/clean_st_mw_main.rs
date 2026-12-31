@@ -168,6 +168,8 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     let text = std::fs::read_to_string(&config_yaml).map_err(|e| format!("FileNotFoundError: {e}"))?;
     let mut yaml_config = match crate::pyyaml_load::safe_load_str(&text)? { PyVal::Dict(d) => d, _ => return Err("Unsupported: config YAML is not a mapping".into()) };
     crate::plot_backend::select_from(dict_get(&yaml_config, "plot_backend"))?;
+    crate::plot_backend::select_map_percentiles(dict_get(&yaml_config, "map_percentiles"))?;
+    crate::plot_backend::select_map_fontsize(dict_get(&yaml_config, "map_fontsize"))?;
     crate::stellar_level::select_from(dict_get(&yaml_config, "adopted_model_renorm"))?;
     crate::stellar_level::select_negative_from(dict_get(&yaml_config, "negative_continuum_trend"))?;
 

@@ -51,11 +51,11 @@ pub fn map_svg_kuva(map: &Pixels, nx: usize, ny: usize, unit: &str, desc: &str) 
     let (vmin, vmax) = match map {
         Pixels::F32(_) => {
             let s32: Vec<f32> = sel.iter().map(|&x| x as f32).collect();
-            let p = np_percentile_linear(&s32, &[2.0, 98.0]).map_err(|e| format!("{e:?}"))?;
+            let p = np_percentile_linear(&s32, &{ let (a, b) = crate::plot_backend::map_percentiles(); [a, b] }).map_err(|e| format!("{e:?}"))?;
             (p[0], p[1])
         }
         _ => {
-            let p = np_percentile_linear(&sel, &[2.0, 98.0]).map_err(|e| format!("{e:?}"))?;
+            let p = np_percentile_linear(&sel, &{ let (a, b) = crate::plot_backend::map_percentiles(); [a, b] }).map_err(|e| format!("{e:?}"))?;
             (p[0], p[1])
         }
     };
@@ -107,11 +107,11 @@ pub fn map_svg_rizzma(map: &Pixels, nx: usize, ny: usize, unit: &str, desc: &str
     let (vmin, vmax) = match map {
         Pixels::F32(_) => {
             let s32: Vec<f32> = sel.iter().map(|&x| x as f32).collect();
-            let p = np_percentile_linear(&s32, &[2.0, 98.0]).map_err(|e| format!("{e:?}"))?;
+            let p = np_percentile_linear(&s32, &{ let (a, b) = crate::plot_backend::map_percentiles(); [a, b] }).map_err(|e| format!("{e:?}"))?;
             (p[0], p[1])
         }
         _ => {
-            let p = np_percentile_linear(&sel, &[2.0, 98.0]).map_err(|e| format!("{e:?}"))?;
+            let p = np_percentile_linear(&sel, &{ let (a, b) = crate::plot_backend::map_percentiles(); [a, b] }).map_err(|e| format!("{e:?}"))?;
             (p[0], p[1])
         }
     };
@@ -235,9 +235,9 @@ fn imshow_limits(v: &[f64], f32src: bool) -> Result<Option<(f64, f64)>, String> 
     let sel: Vec<f64> = v.iter().copied().filter(|x| *x != 0.0 && x.is_finite()).collect();
     if sel.is_empty() { return Ok(None); }
     let p = if f32src {
-        np_percentile_linear(&sel.iter().map(|&x| x as f32).collect::<Vec<f32>>(), &[2.0, 98.0])
+        np_percentile_linear(&sel.iter().map(|&x| x as f32).collect::<Vec<f32>>(), &{ let (a, b) = crate::plot_backend::map_percentiles(); [a, b] })
     } else {
-        np_percentile_linear(&sel, &[2.0, 98.0])
+        np_percentile_linear(&sel, &{ let (a, b) = crate::plot_backend::map_percentiles(); [a, b] })
     }.map_err(|e| format!("{e:?}"))?;
     Ok(Some((p[0], p[1])))
 }

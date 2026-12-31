@@ -6,6 +6,15 @@ listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
 ## 3.2.4 (2026-12-31)
 
+- Stellar templates (owner decision of 2026-12-31): the production configuration uses the DESI RSP version 57
+  (`desi-rsp-hotstars/desi-d57ts-obs-cl-342.fits` and `-36.fits`, Zenodo 10.5281/zenodo.25768488) instead of
+  version 48. The 3.2.4 binned production was restarted from scratch with them; version 48 products were removed.
+  The number of pixels differs (12442 against 12443/12445); the code does not assume a fixed length.
+- Map colour scale (owner decision of 2026-12-31, same version): the 1st and 99th percentiles of the displayed
+  values (Python 2.1.6: 2 and 98) in the fibre maps, the cube maps and the automatic RGB maximum. The YAML key
+  `map_percentiles: [lo, hi]` selects other values; `[2, 98]` restores the Python figures. Figures only.
+- Map fonts (owner decision of 2026-12-31, same version): title, axis labels and tick labels of the Rizzma fibre
+  and RGB maps at 20 pt (YAML key `map_fontsize`), with the axes box moved to (0.17, 0.12, 0.78) to fit them.
 - Final release of the port (owner decision of 2026-12-31): README and manual state that the port is complete;
   later changes will be maintenance releases. No code change.
 - Figures (rebuild of 3.2.4, same version by owner decision): the Rizzma fibre maps keep the sky aspect

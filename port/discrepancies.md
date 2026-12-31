@@ -3486,3 +3486,15 @@ their entries are for another position and are not reused; a run of these frames
   Kuva figures stay SVG. Colour limits unchanged (2nd-98th percentiles for maps, 99th per RGB channel, as Python).
 - Owner decision: same version number 3.2.4 (tag v3.2.4 unchanged at the earlier snapshot; the rebuild is identified
   by its commit in `lvm-dap --version`); the earlier 3.2.4 install is kept on each host as 3.2.4-d6c2760.
+
+## 3.2.4 · map colour scale at the 1st and 99th percentiles (owner decision, 31 Dec 2026)
+
+Python 2.1.6 sets the colour limits of the fibre maps (`_map_display_limits`), of the cube maps (`plot_cube_maps`)
+and the automatic maximum of the RGB maps at the 2nd and 98th percentiles. At the owner's request the Rust default
+is the 1st and 99th percentiles (`plot_backend::map_percentiles`, YAML key `map_percentiles`, packaged
+`[1, 99]`). `map_percentiles: [2, 98]` restores the Python limits. Figures only; no product value changes.
+Frame 62233 Halpha: limits 1256.6-12566.6 instead of 1291.8-10003.9.
+
+Map fonts (same decision): the title, axis labels and tick labels of the Rizzma fibre and RGB maps are 20 pt
+(`plot_backend::map_fontsize`, YAML `map_fontsize`), and the largest axes box is (0.17, 0.12, 0.78 x 0.78) instead of
+(0.12, 0.12, 0.80 x 0.80). Figures only.

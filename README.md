@@ -29,7 +29,9 @@ the Python 2.1.6 branch.
 
 Version 3.2.4 is the current release and the recommended Rust version.
 Its figures are written as PNG by Rizzma. The sky maps use the axis ratio 1/cos(Dec), as matplotlib does in Python,
-and the markers of binned frames have the size of their apertures.
+and the markers of binned frames have the size of their apertures. The colour scale of the maps spans the 1st to
+99th percentiles of the values (Python: 2nd to 98th; YAML key `map_percentiles`, `[2, 98]` restores Python). Map titles, axis labels and tick
+labels are 20 pt (YAML key `map_fontsize`).
 Releases 3.2.3 and 3.2.4 fill the masked pixels of the brightest line when a degenerate BEST blend is replaced by its
 aperture flux (Python 2.1.6 e6ffeb2 and cdb6bfa). With less than `best_degenerate_min_visible` (0.1) of the profile
 unmasked the group has no measurement (NaN, flag 4); `degen_` flags are written as int16 and kept in the compact
@@ -190,7 +192,9 @@ The commands use the same data files as Python:
 - The `_legacy/` directory of LVM-DAP 2.1.6 (YAML configurations, emission-line catalogues, masks,
   `gaia_rv_map.fits`, `gas_regions.yaml`, `lvm_LV_galaxies.csv`). `lvm-dap-run` reads it from the directory named
   by `LVMDAP_SOURCE_ROOT` (the 2.1.6 checkout), and otherwise from this repository's root.
-- The DESI RSP templates `desi-d48ts-obs-cl-342.fits` and `desi-d48ts-obs-cl-36.fits` (about 255 MB together).
+- The DESI RSP templates, version 57 since 31 December 2026: `desi-d57ts-obs-cl-342.fits` and `desi-d57ts-obs-cl-36.fits`
+  (about 255 MB together; Zenodo 10.5281/zenodo.25768488). Version 48 (10.5281/zenodo.24582771) gives a different
+  scale of the stellar parameters, so products of the two versions must not be mixed.
   [DESI RSP library on Zenodo](https://doi.org/10.5281/zenodo.24582771)
 - LVM SFrames from the DRP archive, for example [DR20](https://dr20.sdss.org/sas/dr20/spectro/lvm/redux/1.2.0/).
 - A Gaia cache directory (written on the first query; `gaia_offline: true` uses only the cache).
@@ -232,8 +236,8 @@ Run the survey analysis of a binned frame (the 2.1.6 survey configuration):
 ```sh
 export LVMDAP_SOURCE_ROOT=/path/to/lvmdap-2.1.6
 lvm-dap-run $FRAME dap-00003489 \
-    --rsp-file desi_rsp/desi-d48ts-obs-cl-342.fits \
-    --rsp-nl-file desi_rsp/desi-d48ts-obs-cl-36.fits \
+    --rsp-file desi_rsp/desi-d57ts-obs-cl-342.fits \
+    --rsp-nl-file desi_rsp/desi-d57ts-obs-cl-36.fits \
     --gaia-cache-dir gaia_cache --output-path results/00003489 \
     --fiber-workers 2 --output-profile compact
 ```

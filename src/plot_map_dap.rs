@@ -178,13 +178,33 @@ pub fn render(f: &MapFigure) -> String {
 /// scales on the sky; an equal aspect in degrees compresses RA by cos(Dec) (a factor of 2.9 at Dec -70).
 #[cfg(feature = "rizzma")]
 fn rizzma_map_box(figsize: (f64, f64), xlim: (f64, f64), ylim: (f64, f64), aspect: Option<f64>) -> (f64, f64, f64, f64) {
-    let (w, h) = (0.80 * figsize.0, 0.80 * figsize.1);
+    let (l0, b0, s) = MAP_RECT;
+    let (w, h) = (s * figsize.0, s * figsize.1);
     let (xs, ys) = ((xlim.1 - xlim.0).abs(), (ylim.1 - ylim.0).abs());
-    let a = match aspect { Some(a) if a.is_finite() && a > 0.0 && xs > 0.0 && ys > 0.0 => a, _ => return (0.12, 0.12, 0.80, 0.80) };
+    let a = match aspect { Some(a) if a.is_finite() && a > 0.0 && xs > 0.0 && ys > 0.0 => a, _ => return (l0, b0, s, s) };
     let ratio = a * ys / xs;
     let (bw, bh) = if ratio > h / w { (h / ratio, h) } else { (w, w * ratio) };
     let (fw, fh) = (bw / figsize.0, bh / figsize.1);
-    (0.12 + (0.80 - fw) / 2.0, 0.12 + (0.80 - fh) / 2.0, fw, fh)
+    (l0 + (s - fw) / 2.0, b0 + (s - fh) / 2.0, fw, fh)
+}
+
+/// Left, bottom and side (figure fractions) of the largest map rectangle. 31 Dec 2026: margins for the 20 pt map
+/// fonts (before: 0.12, 0.12, 0.80 with the 10 pt Rizzma default).
+#[cfg(feature = "rizzma")]
+const MAP_RECT: (f64, f64, f64) = (0.17, 0.12, 0.78);
+
+/// Map fonts (owner decision of 2026-12-31): title, axis labels and tick labels at [`crate::plot_backend::map_fontsize`]
+/// points (default 20; YAML key `map_fontsize`).
+#[cfg(feature = "rizzma")]
+fn set_map_fonts(figure: &mut rizzma::Figure) {
+    let fs = crate::plot_backend::map_fontsize();
+    let mut rc = figure.rcparams().clone();
+    rc.font_size = fs;
+    rc.axes_titlesize = fs;
+    rc.axes_labelsize = fs;
+    rc.xtick_labelsize = fs;
+    rc.ytick_labelsize = fs;
+    figure.set_rcparams(rc);
 }
 
 /// Marker diameter in points for a diameter in data (Dec) units inside the axes rectangle `bx` of [`rizzma_map_box`].
@@ -195,6 +215,17 @@ fn rizzma_marker_points(diameter: f64, figsize: (f64, f64), ylim: (f64, f64), bx
     diameter * bx.3 * figsize.1 * 72.0 / ys
 }
 
+/// The axis labels at the map font size (Rizzma does not take them from rcParams).
+#[cfg(feature = "rizzma")]
+fn set_map_axis_label_size(ax: &mut rizzma::figure::Axes) {
+    use rizzma::axis::axis::{Axis, AxisSide};
+    let fs = crate::plot_backend::map_fontsize();
+    let x = std::mem::replace(ax.xaxis_mut(), Axis::new(AxisSide::Bottom)).with_axis_label_size(fs);
+    *ax.xaxis_mut() = x;
+    let y = std::mem::replace(ax.yaxis_mut(), Axis::new(AxisSide::Left)).with_axis_label_size(fs);
+    *ax.yaxis_mut() = y;
+}
+
 /// Rizzma SVG of a [`MapFigure`].
 #[cfg(feature = "rizzma")]
 pub fn render_rizzma(f: &MapFigure) -> String {
@@ -202,11 +233,13 @@ pub fn render_rizzma(f: &MapFigure) -> String {
     let hex = |c: &[f64; 4]| format!("#{:02x}{:02x}{:02x}", (c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
     let colors: Vec<Rgba> = f.rgba.iter().map(|c| Rgba::from_hex(hex(c).as_str()).expect("hexadecimal colour")).collect();
     let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+    set_map_fonts(&mut figure);
     let bx = rizzma_map_box(f.figsize, f.xlim, f.ylim, Some(f.aspect));
     let ax = figure.add_axes(bx.0, bx.1, bx.2, bx.3);
     ax.set_title(f.cbar_label.as_str());
     ax.set_xlabel(f.xlabel.as_str());
     ax.set_ylabel(f.ylabel.as_str());
+    set_map_axis_label_size(ax);
     ax.set_xlim(f.xlim.0, f.xlim.1);
     ax.set_ylim(f.ylim.0, f.ylim.1);
     // Binned frames: the marker covers the bin aperture (Python `_map_marker_diameter` with `size_data`).
@@ -302,7 +335,7 @@ pub fn rgb_figure(ra: &[f64], dec: &[f64], rgb: &[[f64; 3]], rgb_scale: [f64; 3]
         let vals: Vec<f64> = (0..n).flat_map(|i| (0..3).filter(move |&k| pos(i, k)).map(move |k| (i, k))).map(|(i, k)| rgb[i][k]).collect();
         if vals.is_empty() { return skip("# RGB map skipped: no positive channel fluxes"); }
         vmin = 0.0;
-        vmax = crate::dap_misc::np_percentile_linear(&vals, &[98.0]).map_err(|e| format!("{e:?}"))?[0];
+        vmax = crate::dap_misc::np_percentile_linear(&vals, &[crate::plot_backend::map_percentiles().1]).map_err(|e| format!("{e:?}"))?[0];
         visible = (0..n).map(|i| (0..3).any(|k| pos(i, k))).collect();
     }
     if !(vmin.is_finite() && vmax.is_finite() && vmax > vmin && visible.iter().any(|&v| v)) {
@@ -364,11 +397,13 @@ pub fn render_rgb_rizzma(f: &RgbFigure) -> String {
     let colors: Vec<Rgba> = f.colors.iter().map(|c| Rgba::from_hex(hex(c).as_str()).expect("hexadecimal colour")).collect();
     let title = f.texts.iter().map(|t| t.2.clone()).collect::<Vec<_>>().join(" / ");
     let mut figure = Figure::new(f.figsize.0, f.figsize.1);
+    set_map_fonts(&mut figure);
     let bx = rizzma_map_box(f.figsize, f.xlim, f.ylim, f.aspect);
     let ax = figure.add_axes(bx.0, bx.1, bx.2, bx.3);
     ax.set_title(title.as_str());
     ax.set_xlabel(f.xlabel.as_str());
     ax.set_ylabel(f.ylabel.as_str());
+    set_map_axis_label_size(ax);
     ax.set_xlim(f.xlim.0, f.xlim.1);
     ax.set_ylim(f.ylim.0, f.ylim.1);
     // Binned frames: the marker covers the bin aperture (Python `_map_marker_diameter` with `size_data`).
@@ -478,9 +513,9 @@ mod rizzma_map_box_tests {
         let a = 1.0 / (-71.0f64).to_radians().cos();
         let bx = rizzma_map_box((8.0, 8.0), (10.0 + 0.46 * a, 10.0), (-71.23, -70.77), Some(a));
         assert!((bx.2 - bx.3).abs() < 1e-9, "{bx:?}");
-        assert!((bx.0 - 0.12).abs() < 1e-9 && (bx.1 - 0.12).abs() < 1e-9);
+        assert!((bx.0 - MAP_RECT.0).abs() < 1e-9 && (bx.1 - MAP_RECT.1).abs() < 1e-9);
         // 'auto' keeps the full rectangle
-        assert_eq!(rizzma_map_box((8.0, 8.0), (1.0, 0.0), (0.0, 3.0), None), (0.12, 0.12, 0.80, 0.80));
+        assert_eq!(rizzma_map_box((8.0, 8.0), (1.0, 0.0), (0.0, 3.0), None), (MAP_RECT.0, MAP_RECT.1, MAP_RECT.2, MAP_RECT.2));
     }
 
     /// Draw a map from `LVMDAP_MAP_CSV` (ra,dec,value) into `LVMDAP_MAP_OUT` (binned, bin_size 19) as PNG and SVG.

@@ -211,6 +211,8 @@ pub fn stage_a(cmd_args: &[String], env: &Env, run_seed: &mut crate::rng::RunSee
         crate::dap_args::DapArgsOutcome::Exception(e) => return Err(e),
     };
     crate::plot_backend::select_from(ns.get("plot_backend"))?;
+    crate::plot_backend::select_map_percentiles(ns.get("map_percentiles"))?;
+    crate::plot_backend::select_map_fontsize(ns.get("map_fontsize"))?;
     // 3.2.5: Rizzma figures in the requested format (PNG by default, as Python's `out_plot_format`).
     if let Some(crate::pyyaml_dump::PyVal::Str(f)) = ns.get("out_plot_format") { crate::plot_backend::select_format(f); } else if ns.get("out_plot_format").is_none() { crate::plot_backend::select_format("png"); }
     crate::stellar_level::select_from(ns.get("adopted_model_renorm"))?;
