@@ -731,14 +731,75 @@ impl Rows {
 /// `Path(p).is_file()` (stat follows links; any stat error is False).
 fn is_file(p: &str) -> bool { std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false) }
 
-/// `cached(cat, adql)`: `None` unless `cat` is a file whose ECSV meta has `QUERY == adql`, `GAIAREL == RELEASE` and
-/// every `CACHE_KEYS` value truthy; then `normalize(rows, keep_meta=True)`. Errors carry the Python class name.
-pub fn cached(cat: &str, adql: &str) -> Result<Option<Rows>, String> {
+/// `gaia_live.CENTER_TOLERANCE_ARCSEC` (Python 2c1ccd2): a cached cone whose centre is this close is reused.
+pub const CENTER_TOLERANCE_ARCSEC: f64 = 5.0;
+
+/// Matches of `CIRCLE = re.compile(r"CIRCLE\('ICRS',([-+.\d]+),([-+.\d]+),([-+.\d]+)\)")` in `s`, left to right and
+/// non-overlapping as `re.finditer`: (start, end, [ra, dec, radius]).
+fn circle_matches(s: &str) -> Vec<(usize, usize, [&str; 3])> {
+    const HEAD: &str = "CIRCLE('ICRS',";
+    let b = s.as_bytes();
+    let tok = |i: usize| -> usize { let mut j = i; while j < b.len() && (b[j].is_ascii_digit() || b[j] == b'-' || b[j] == b'+' || b[j] == b'.') { j += 1; } j };
+    let (mut out, mut i) = (Vec::new(), 0usize);
+    while let Some(k) = s[i..].find(HEAD) {
+        let start = i + k;
+        let mut j = start + HEAD.len();
+        let mut groups = [""; 3];
+        let mut ok = true;
+        for (g, sep) in [(0usize, b','), (1, b','), (2, b')')] {
+            let e = tok(j);
+            if e == j || e >= b.len() || b[e] != sep { ok = false; break; }
+            groups[g] = &s[j..e];
+            j = e + 1;
+        }
+        if ok { out.push((start, j, groups)); i = j; } else { i = start + 1; }
+    }
+    out
+}
+
+/// `CIRCLE.sub('', s)`.
+fn circle_removed(s: &str) -> String {
+    let (mut out, mut last) = (String::new(), 0usize);
+    for (a, e, _) in circle_matches(s) { out.push_str(&s[last..a]); last = e; }
+    out.push_str(&s[last..]);
+    out
+}
+
+/// `same_query(stored, adql, tolerance=0.0)` (Python 2c1ccd2): identical statements, or the same statement apart from
+/// a cone centre within `tolerance` arcsec (radius strings equal; `|u_old - u_new| <= chord(tolerance / 3600)`).
+/// `float(token)` for the regex groups (`[-+.\d]+`): Python's ValueError text when it cannot be parsed.
+fn py_float_token(t: &str) -> Result<f64, String> {
+    // The token alphabet has no letters, so Rust's parser and Python's float() accept the same strings.
+    t.parse::<f64>().map_err(|_| format!("ValueError: could not convert string to float: '{t}'"))
+}
+
+pub fn same_query(stored: Option<&str>, adql: &str, tolerance: f64) -> Result<bool, String> {
+    if stored == Some(adql) { return Ok(true); }
+    let st = stored.unwrap_or("");
+    let (old, new) = (circle_matches(st).into_iter().next(), circle_matches(adql).into_iter().next());
+    if tolerance <= 0.0 { return Ok(false); }
+    let (Some(old), Some(new)) = (old, new) else { return Ok(false) };
+    if old.2[2] != new.2[2] { return Ok(false); }
+    if circle_removed(st) != circle_removed(adql) { return Ok(false); }
+    // (gs.unit_vectors([float(m[1])], [float(m[2])]) for m in (old, new)), old first
+    let (oa, od) = (py_float_token(old.2[0])?, py_float_token(old.2[1])?);
+    let a = crate::local_candidates::unit_vectors::unit_vectors(&[oa], &[od]);
+    let (na, nd) = (py_float_token(new.2[0])?, py_float_token(new.2[1])?);
+    let b = crate::local_candidates::unit_vectors::unit_vectors(&[na], &[nd]);
+    let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    Ok((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() <= crate::gaia_stars::chord1(tolerance / 3600.0))
+}
+
+/// `cached(cat, adql, tolerance=0.0)`: `None` unless `cat` is a file whose ECSV meta has a `QUERY` that `same_query`
+/// accepts, `GAIAREL == RELEASE` and every `CACHE_KEYS` value truthy; then `normalize(rows, keep_meta=True)`.
+/// Errors carry the Python class name.
+pub fn cached(cat: &str, adql: &str, tolerance: f64) -> Result<Option<Rows>, String> {
     if !is_file(cat) { return Ok(None); }
     let t = crate::astropy_ecsv::read_ecsv(cat)?;
     let get = |k: &str| t.meta.iter().find(|(kk, _)| matches!(kk, PyVal::Str(s) if s == k)).map(|(_, v)| v);
     let is_str = |k: &str, want: &str| matches!(get(k), Some(PyVal::Str(s)) if s == want);
-    if !is_str("QUERY", adql) || !is_str("GAIAREL", RELEASE) || CACHE_KEYS.iter().any(|k| !get(k).is_some_and(|v| py_truthy(v).unwrap_or(true))) {
+    let stored = match get("QUERY") { Some(PyVal::Str(s)) => Some(s.as_str()), _ => None };
+    if !same_query(stored, adql, tolerance)? || !is_str("GAIAREL", RELEASE) || CACHE_KEYS.iter().any(|k| !get(k).is_some_and(|v| py_truthy(v).unwrap_or(true))) {
         return Ok(None);
     }
     use crate::astropy_ecsv::EData;
@@ -802,7 +863,7 @@ fn cache_glob(directory: &str, expnum: i64) -> Vec<String> {
 
 /// `cache_hit(directory, expnum, ra, dec, gmax, radius, nmax)` -> (`(rows, str(cat))` or None, warning messages).
 /// Candidates: the exact cache path, then larger-magnitude/larger-radius caches of the same exposure (sorted), each
-/// checked by `cached` with its own query; invalid caches (OSError, KeyError, ValueError) are skipped with
+/// checked by `cached` with its own query and `CENTER_TOLERANCE_ARCSEC`; invalid caches (OSError, KeyError, ValueError) are skipped with
 /// `Ignoring invalid Gaia cache: {exc}`. A larger cache that hit its TOP cap is only used when `gmax` does not
 /// exceed its faintest magnitude; its rows are cut to `mags < gmax`, `|u - u0| <= chord(radius)`, `[:nmax]`.
 pub fn cache_hit(directory: &str, expnum: i64, ra: f64, dec: f64, gmax: f64, radius: f64, nmax: i64)
@@ -822,7 +883,7 @@ pub fn cache_hit(directory: &str, expnum: i64, ra: f64, dec: f64, gmax: f64, rad
     }
     let mut warns = Vec::new();
     for (cat, ug, ur, cap) in candidates {
-        let hit = match cached(&cat, &query(ra, dec, PyNum::Float(ug), PyNum::Int(cap), ur)) {
+        let hit = match cached(&cat, &query(ra, dec, PyNum::Float(ug), PyNum::Int(cap), ur), CENTER_TOLERANCE_ARCSEC) {
             Ok(h) => h,
             Err(e) => {
                 let (class, msg) = exc_parts(&e);
@@ -1234,4 +1295,34 @@ pub fn annotate_typed(args: &AnnotateArgs, pt: &[(String, crate::gaia_stars::MCo
     let stars_hdu = crate::fits_table::bintable_hdu(&out_p, Some("GAIA_STARS")).map_err(|e| format!("Unsupported: GAIA_STARS HDU: {e:?}"))?;
     let fiber_hdu = status_table(&out_f, "GAIA_FIBER")?;
     Ok(Annotation { flags_i8, gaia_frac, hdus: vec![stars_hdu, fiber_hdu], info, warnings })
+}
+
+#[cfg(test)]
+mod same_query_tests {
+    use super::*;
+
+    /// `gaia.query(ra, dec, gmax=16., nmax=20000, radius=gs.RADIUS_DEG)`.
+    fn q(ra: f64, dec: f64, gmax: f64, radius: f64) -> String { query(ra, dec, PyNum::Float(gmax), PyNum::Int(20000), radius) }
+
+    /// tests/test_gaia_dr4.py::test_cached_cone_accepts_only_a_small_centre_offset (Python 2c1ccd2).
+    #[test]
+    fn cached_cone_accepts_only_a_small_centre_offset() {
+        let r = RADIUS_DEG;
+        let near = q(359.9999, 60. + 1. / 3600., 16., r);
+        let wanted = q(0.0001, 60., 16., r);
+        assert!(same_query(Some(&near), &wanted, 5.).unwrap());
+        assert!(!same_query(Some(&near), &wanted, 0.).unwrap());
+        assert!(!same_query(Some(&q(0.0001, 60. + 6. / 3600., 16., r)), &wanted, 5.).unwrap());
+        assert!(!same_query(Some(&q(0.0001, 60., 15., r)), &wanted, 5.).unwrap());
+        assert!(!same_query(Some(&q(0.0001, 60., 16., 0.2)), &wanted, 5.).unwrap());
+        assert!(!same_query(None, &wanted, 5.).unwrap());
+    }
+
+    #[test]
+    fn unparsable_centre_is_a_value_error() {
+        let wanted = q(10.0, 20.0, 16., 0.2683333333);
+        let bad = wanted.replace("CIRCLE('ICRS',10.0000000000,", "CIRCLE('ICRS',1.0.0,");
+        assert_ne!(bad, wanted);
+        assert_eq!(same_query(Some(&bad), &wanted, 5.), Err("ValueError: could not convert string to float: '1.0.0'".into()));
+    }
 }

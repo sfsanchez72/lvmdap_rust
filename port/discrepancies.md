@@ -3447,3 +3447,16 @@ Owner note lvmdap_ver2/AI/NOTE_RUST_SIII9069_wavelength.md; owner decision to ch
   release-3.1.x/3.2.1 schedulers point to legacy-8d55494, which has only _legacy (dry runs only so far; the binned
   feeder used the full 8d55494 reference checkout). deploy/make-legacy-tree.sh now copies ETC (third argument); the
   installed legacy-8d55494-siii9069 trees (8 hosts) include it. The 3.2.2 schedulers and the feeder use this tree.
+
+## 2026-12-31 · Release 3.2.3: BEST masked degenerate blends (Python e6ffeb2) and Gaia cache centre tolerance (2c1ccd2)
+
+- Owner note lvmdap_ver2/AI/NOTE_RUST_BEST_masked_degenerate_blends.md. src/gas_width_degen.rs fill_masked_aperture
+  (exact NumPy order: np.gradient, pairwise sums of the compacted selections, (lost*profile)/norm) and min_visible;
+  calls in dap_conf.rs and mw_foreground.rs read best_degenerate_min_visible (default 0.3). degen_ flags 3 and 4;
+  split_fits_emission_hdus writes degen_ as int16; compact_measurement keeps degen_.
+- Replay of /storage/sanchez/LVM/lvmdap_paper_2.1.6/degen_mask_ref (inputs.npz -> best_after.npz, 49 rows): 1002
+  groups replaced, all 3095 columns bit-identical (analysis/degen_mask_ref_export.py; ignored test
+  gas_width_degen::masked_core_tests::replay_python_reference). Python test file ported (6 tests).
+- gaia_live.rs same_query/cached(tolerance) with CENTER_TOLERANCE_ARCSEC = 5 in cache_hit; float() of an unparsable
+  centre is a ValueError (caught by cache_hit as an invalid cache). clean_st_mw_main keeps tolerance 0 as Python.
+  Python edge not replicated: a non-string QUERY meta value raises TypeError in Python; Rust treats it as missing.

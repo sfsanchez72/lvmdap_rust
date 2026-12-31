@@ -4,6 +4,18 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on th
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.2.3 (2026-12-31)
+
+- BEST degenerate blends (Python 2.1.6 e6ffeb2): when the group is replaced by its aperture flux, the masked pixels
+  of the brightest line are filled with its Gaussian profile (centre and instrumental width already adopted, within
+  `n_width` widths, least-squares scale on the unmasked pixels; error of the pixels used plus 20% of the filled flux
+  in quadrature). A group whose brightest line has less than `best_degenerate_min_visible` (0.3) of its profile
+  unmasked keeps the fitted BEST values. `degen_<line>_best`: 3 = carrier with more than 1% of the profile filled,
+  4 = group not replaced because of the mask. The flag is written as int16 (was FITS logical) and is kept in the
+  compact products. Replay of the Python reference (49 apertures): all 3095 columns bit-identical.
+- Gaia cache (Python 2c1ccd2): a cached cone whose centre is within 5 arcsec of the requested one is reused
+  (`same_query`); everything else in the query must be identical. `lvm-dap-clean-st-mw` keeps the exact match.
+
 ## 3.2.2 (2026-12-30)
 
 - Rest wavelength of [S III] 9069 set to 9069.00 A (Python 2.1.6: 9068.60 in the full list, 9068.62 in the strong

@@ -205,7 +205,7 @@ pub fn write_tables(path: &Path, tables: &[(Header, Vec<u8>)], overwrite: bool) 
 }
 
 /// `dap_core.split_fits_emission_hdus(table, ext_name, max_columns)`: one BinTableHDU per chunk of at most
-/// `max_columns` columns (identifier columns repeated), int8 `fbound_*` columns widened to int16, with the
+/// `max_columns` columns (identifier columns repeated), int8 `fbound_*` and `degen_*` columns widened to int16, with the
 /// NCHUNKS/CHUNK cards. Errors carry the Python exception text.
 pub fn split_fits_emission_hdus(cols: &[(String, OutCol)], ext_name: &str, max_columns: i64)
                                 -> Result<Vec<(Header, Vec<u8>)>, String> {
@@ -226,7 +226,8 @@ pub fn split_fits_emission_hdus(cols: &[(String, OutCol)], ext_name: &str, max_c
         let mut chunk: Vec<(String, OutCol)> = ids.iter().map(|n| (n.to_string(), get(n))).collect();
         for n in vc {
             let c = match get(n) {
-                OutCol::I8(v) if n.starts_with("fbound_") => OutCol::I16(v.iter().map(|&x| x as i16).collect(), None),
+                // dap_core split_fits_emission_hdus: fbound_ and (Python e6ffeb2) degen_ int8 columns are written as int16
+                OutCol::I8(v) if n.starts_with("fbound_") || n.starts_with("degen_") => OutCol::I16(v.iter().map(|&x| x as i16).collect(), None),
                 c => c,
             };
             chunk.push((n.to_string(), c));
@@ -237,4 +238,24 @@ pub fn split_fits_emission_hdus(cols: &[(String, OutCol)], ext_name: &str, max_c
         out.push((h, d));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod degen_flag_tests {
+    use super::*;
+
+    /// tests/test_degenerate_masked_core.py::test_flag_is_written_as_an_integer (Python e6ffeb2).
+    #[test]
+    fn flag_is_written_as_an_integer() {
+        let cols = vec![("id".to_string(), OutCol::Text(vec!["a".into(); 5], None)),
+                        ("degen_Hbeta_4861.36_best".to_string(), OutCol::I8(vec![0, 1, 2, 3, 4]))];
+        let hdus = split_fits_emission_hdus(&cols, "BEST_ELINES_B", 999).unwrap();
+        let (h, raw) = &hdus[0];
+        let got = crate::pyfits::bintable_columns(h, raw).unwrap();
+        let col = &got.iter().find(|c| c.0 == "degen_Hbeta_4861.36_best").unwrap().1;
+        match col {
+            crate::pyfits::Column::I16(v) => assert_eq!(v, &vec![0i16, 1, 2, 3, 4]),
+            other => panic!("not int16: {other:?}"),
+        }
+    }
 }

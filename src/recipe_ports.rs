@@ -1,7 +1,7 @@
 //! Claude ports of recipe-backed functions that the local workers could not produce (BLOCKED tasks),
 //! validated with the same pinned recipe harness as the local candidates.
 /// NumPy pairwise summation (`pairwise_sum` in umath loops), as used by `np.sum` / `np.mean` on contiguous float64.
-fn np_pairwise_sum(a: &[f64]) -> f64 {
+pub(crate) fn np_pairwise_sum(a: &[f64]) -> f64 {
     let n = a.len();
     if n < 8 {
         let mut s = 0.0;
@@ -59,7 +59,7 @@ pub fn asinh(x: &[f64], scale_min: Option<f64>, scale_max: Option<f64>, non_line
 }
 
 /// `np.gradient` of a 1-D float64 array with unit spacing (edge_order 1); needs len >= 2.
-fn np_gradient(w: &[f64]) -> Vec<f64> {
+pub(crate) fn np_gradient(w: &[f64]) -> Vec<f64> {
     let n = w.len();
     let mut d = vec![0.0; n];
     d[0] = w[1] - w[0];
@@ -944,7 +944,7 @@ fn measurement_match(name: &str) -> bool {
     if first.iter().any(|l| re_icase_prefix(rest, l).is_some() || re_icase_prefix(name, l).is_some()) {
         return true;
     }
-    ["best_method_", "valid_", "blend_", "fbound_", "rbound_", "x_sq_", "rms_"].iter().any(|l| re_icase_prefix(name, l).is_some())
+    ["best_method_", "valid_", "blend_", "degen_", "fbound_", "rbound_", "x_sq_", "rms_"].iter().any(|l| re_icase_prefix(name, l).is_some())
 }
 
 /// `production_products.compact_measurement(name)` (truthiness of the pinned expression).

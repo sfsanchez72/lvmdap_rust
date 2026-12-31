@@ -356,7 +356,7 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     let cache_dir = match info.get("gaia_cache_dir") { None | Some(PyVal::None) => "~/.cache/lvmdap/gaia/gaiadr4".to_string(), Some(PyVal::Str(s)) if s.is_empty() || s == "None" => "~/.cache/lvmdap/gaia/gaiadr4".to_string(), Some(v) => pystr(v)? };
     let cache_dir = crate::local_runner::py_expanduser(&cache_dir, env.environ)?;
     let cat_path = format!("{}/{}", crate::local_runner::py_path_str(&cache_dir), pystr(&cache_name)?);
-    let Some(stars) = crate::gaia_live::cached(&cat_path, &pystr(&cache_query)?)? else { return Err(perror(&format!("No matching Gaia catalog in {cat_path}"))) };
+    let Some(stars) = crate::gaia_live::cached(&cat_path, &pystr(&cache_query)?, 0.0)? else { return Err(perror(&format!("No matching Gaia catalog in {cat_path}"))) };
     // Rust option (owner 2026-12-30): `lv_star_cleaning_method` chooses the star cleaning of the LV refit:
     // `guess` (default, Python fac00ed: first-pass stellar models) or `template` (Rust 3.2.0 and Python before
     // fac00ed: RSP template fit with the Gaia parameters, star error added).

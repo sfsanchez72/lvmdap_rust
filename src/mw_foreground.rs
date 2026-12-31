@@ -325,7 +325,8 @@ pub fn measure_mw_foreground(x: &MwInputs) -> Result<MwTables, String> {
     let keys = crate::strong_priority::line_keys(&el_ids, &el_wl);
     let mut best_t = crate::rss_adopt_fit::mtable_to_tab(&best);
     crate::gas_width_degen::correct_degenerate_best_groups(&mut best_t, &keys, wave, &gas, &error, &fit_bad, &instrument, &anchor, (sigma3, Some(sigma_gas)),
-        float_get(info, "line_group_n_resolution", 3.0)?, float_get(info, "line_group_window_n_sigma", 3.0)?, float_get(info, "best_degenerate_n_sigma", 2.0)?)?;
+        float_get(info, "line_group_n_resolution", 3.0)?, float_get(info, "line_group_window_n_sigma", 3.0)?, float_get(info, "best_degenerate_n_sigma", 2.0)?,
+        float_get(info, "best_degenerate_min_visible", 0.3)?)?;
     write_back_floats(&mut best, &best_t);
     let model = best_model(&best, wave)?;
     let methods: Vec<Vec<String>> = best.cols.iter().filter(|c| c.name.starts_with("best_method_") && c.name.ends_with("_best"))
