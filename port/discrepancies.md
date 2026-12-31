@@ -3460,3 +3460,16 @@ Owner note lvmdap_ver2/AI/NOTE_RUST_SIII9069_wavelength.md; owner decision to ch
 - gaia_live.rs same_query/cached(tolerance) with CENTER_TOLERANCE_ARCSEC = 5 in cache_hit; float() of an unparsable
   centre is a ValueError (caught by cache_hit as an invalid cache). clean_st_mw_main keeps tolerance 0 as Python.
   Python edge not replicated: a non-string QUERY meta value raises TypeError in Python; Rust treats it as missing.
+
+## 2026-12-31 · Release 3.2.4: second version of the BEST masked-blend rule (Python cdb6bfa)
+
+The owner note was revised (second version): below best_degenerate_min_visible (now 0.1) the group is not measured
+(all lines NaN, flag 4) instead of keeping the fitted values (3.2.3, first version), and the error of the filled flux
+is max(0.2, 0.1/visible) of it. Python's builtin max is replicated (the second value only when larger). Replay of
+the revised degen_mask_ref/best_after.npz (best_after_v1_rejected.npz is the first version): 1020 groups, all 3095
+columns bit-identical; row 2 Hbeta 197427.902433 +- 132382.318246 flag 3, row 37 HeI 4471 9372.877592 +- 709.001396
+flag 3, as in the note. Ported test_best_table cases (0, 2, 3, 6 masked pixels).
+
+Gaia cache centre check (31 Dec, all 18,330 entries vs the Rust centre): 6,600 exact, 11,724 within 5 arcsec (median
+0.24 arcsec, now reused), 6 beyond 5 arcsec (exposures 24198, 27750, 43518, 46077, 22228, 24121; 0.9 deg to 357 deg):
+their entries are for another position and are not reused; a run of these frames queries the archive.

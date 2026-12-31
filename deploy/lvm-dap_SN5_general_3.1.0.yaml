@@ -193,8 +193,8 @@ lv_star_guess_chi2_factor: null
 # BEST: a group is degenerate when sum|f| - |sum f| exceeds this many aperture sigma;
 # it is replaced by the aperture flux.
 best_degenerate_n_sigma: 2.0
-# 3.2.3 (Python e6ffeb2): the masked pixels of the line are filled with its Gaussian profile. With less than this
-# fraction of the profile unmasked, the group keeps the fitted BEST values.
-best_degenerate_min_visible: 0.3
+# 3.2.4 (Python e6ffeb2, cdb6bfa): the masked pixels of the line are filled with its Gaussian profile. With less than
+# this fraction of the profile unmasked there is no measurement: all the lines of the group are NaN (flag 4).
+best_degenerate_min_visible: 0.1
 # 3.1.0: figure renderer, rizzma (default) or kuva
 plot_backend: rizzma

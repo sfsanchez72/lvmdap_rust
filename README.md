@@ -19,10 +19,11 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 
 ## Current release
 
-Version 3.2.3 is the current release and the recommended Rust version.
-Release 3.2.3 fills the masked pixels of the brightest line when a degenerate BEST blend is replaced by its aperture
-flux (Python 2.1.6 e6ffeb2; `best_degenerate_min_visible: 0.3`, `degen_` flags 3 and 4, written as int16 and kept in
-the compact products), and reuses a cached Gaia catalogue whose centre is within 5 arcsec (Python 2c1ccd2).
+Version 3.2.4 is the current release and the recommended Rust version.
+Releases 3.2.3 and 3.2.4 fill the masked pixels of the brightest line when a degenerate BEST blend is replaced by its
+aperture flux (Python 2.1.6 e6ffeb2 and cdb6bfa). With less than `best_degenerate_min_visible` (0.1) of the profile
+unmasked the group has no measurement (NaN, flag 4); `degen_` flags are written as int16 and kept in the compact
+products. A cached Gaia catalogue whose centre is within 5 arcsec is reused (Python 2c1ccd2).
 Release 3.2.2 sets the rest wavelength of [S III] 9069 to 9069.00 A (Python 2.1.6: 9068.60), which removes a velocity
 offset of +11 to +15 km/s against Halpha; the columns become `*_[SIII]_9069.00_*`. It needs the legacy tree
 `legacy-8d55494-siii9069` (made by `deploy/make-legacy-tree.sh`) as `LVMDAP_SOURCE_ROOT`.
@@ -53,6 +54,12 @@ collects saved spectral fits, RGB maps, aperture diagnostics, numerical
 comparisons and performance measurements. The
 [Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
 and the scope of the evidence.
+
+### Version 3.2.4
+
+- BEST degenerate blends: below 10% of the profile visible the group is NaN (flag 4) instead of keeping the
+  extrapolated fitted values; error of the filled flux `max(0.2, 0.1/visible)`. Bit-identical to the revised Python
+  reference (1020 groups).
 
 ### Version 3.2.3
 
@@ -255,11 +262,11 @@ and the paths of the run.
 
 ## Deployment and validation status
 
-The verified 3.2.3 bundle and the legacy tree `legacy-8d55494-siii9069` are installed on node E, node A, node B,
+The verified 3.2.4 bundle and the legacy tree `legacy-8d55494-siii9069` are installed on node E, node A, node B,
 node C, node D, node F, the report host and the Slurm controller, alongside the earlier releases for
 rollback (3.1.0 included). The the Slurm controller schedulers of this release are
-`release-3.2.3/run_lvm_dap_rust_v323{,_bin}.pl` (job names `LVMRUST323_140_<id>` and
-`LVMRUST323_BIN_<id>`, directories `.../1.4.0-alpha{,-bin}/3.2.3/`). Older hosts use the private release runtime described in
+`release-3.2.4/run_lvm_dap_rust_v324{,_bin}.pl` (job names `LVMRUST324_140_<id>` and
+`LVMRUST324_BIN_<id>`, directories `.../1.4.0-alpha{,-bin}/3.2.4/`). Older hosts use the private release runtime described in
 [deployment](deploy/README.md). The the Slurm controller planners generate
 binned and unbinned Slurm jobs that pass the production configuration.
 Binned jobs read only the Rust-binned SFrames

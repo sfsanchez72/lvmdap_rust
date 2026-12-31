@@ -8,16 +8,18 @@
 //!   is replaced. All its fields become NaN and its `degen_*` flags are set to 2.
 //! - The line with the largest |flux| then carries the aperture flux and error, the anchor velocity and the
 //!   instrumental width, with flag 1.
-//! - Python e6ffeb2 (Rust 3.2.3): the masked pixels of that line are filled with its Gaussian profile
-//!   (`fill_masked_aperture`); flag 3 when more than 1% of the profile was filled; a group whose brightest line has
-//!   less than `min_visible` of its profile unmasked keeps the fitted BEST values, with flag 4 in all its lines.
+//! - Python e6ffeb2 and cdb6bfa (Rust 3.2.4): the masked pixels of that line are filled with its Gaussian profile
+//!   (`fill_masked_aperture`); flag 3 when more than 1% of the profile was filled; when the brightest line has less
+//!   than `min_visible` (0.1) of its profile unmasked there is no measurement: all the lines of the group become NaN,
+//!   with flag 4.
 //!
 //! Table cells follow NumPy assignment: a float into an integer column truncates, and NaN raises ValueError.
 use crate::dap_models::{Tab, TabCol};
 
 const C_KMS: f64 = 299792.458;
-/// `gas_width.FILL_REL_ERROR`: relative error of the flux filled in the masked pixels of a line.
-pub const FILL_REL_ERROR: f64 = 0.2;
+/// `gas_width.FILL_REL_ERROR = (0.2, 0.1)` (Python cdb6bfa): relative error of the flux filled in the masked pixels
+/// of a line, `max(FILL_REL_ERROR[0], FILL_REL_ERROR[1] / visible)`.
+pub const FILL_REL_ERROR: (f64, f64) = (0.2, 0.1);
 const FIELDS: [&str; 9] = ["flux", "e_flux", "vel", "e_vel", "disp", "e_disp", "EW", "e_EW", "sigma_kms"];
 
 fn col_idx(t: &Tab, name: &str) -> Option<usize> { t.names.iter().position(|n| n == name) }
@@ -108,7 +110,10 @@ pub fn fill_masked_aperture(wave: &[f64], flux: &[f64], error: &[f64], bad: &[bo
         a + b
     }).collect();
     let used: Vec<bool> = weight.iter().map(|&w| w != 0.0).collect();
-    let fe = FILL_REL_ERROR * filled;
+    // Python builtin max(a, b): b only when b > a
+    let (r0, r1) = (FILL_REL_ERROR.0, FILL_REL_ERROR.1 / visible);
+    let relative = if r1 > r0 { r1 } else { r0 };
+    let fe = relative * filled;
     let sigma = (psum(&sel(&used, &|i| { let x = weight[i] * error[i]; x * x })) + fe * fe).sqrt();
     (total + filled, sigma, visible)
 }
@@ -172,18 +177,16 @@ pub fn correct_degenerate_best_groups(tab: &mut Tab, keys: &[String], wave: &[f6
             for (j, f) in fluxes.iter().enumerate() { if f.abs() > fluxes[best].abs() { best = j; } }
             let carrier = group[best];
             let (flux, sigma, visible) = fill_masked_aperture(wave, &gas[i], &error[i], &bad[i], &window, centers[carrier], inst[carrier], n_width);
-            if visible < min_visible {
-                for &g in &group { set_i(tab, &format!("degen_{}_best", keys[fitted[g]]), i, 4)?; }
-                continue;
-            }
+            let measured = visible >= min_visible;
             for &g in &group {
                 let key = &keys[fitted[g]];
                 for field in FIELDS {
                     let column = format!("{field}_{key}_best");
                     if col_idx(tab, &column).is_some() { set_f(tab, &column, i, f64::NAN)?; }
                 }
-                set_i(tab, &format!("degen_{key}_best"), i, 2)?;
+                set_i(tab, &format!("degen_{key}_best"), i, if measured { 2 } else { 4 })?;
             }
+            if !measured { continue; }
             let key = keys[fitted[carrier]].clone();
             set_f(tab, &format!("flux_{key}_best"), i, flux)?;
             set_f(tab, &format!("e_flux_{key}_best"), i, sigma)?;
@@ -273,7 +276,7 @@ mod masked_core_tests {
         }
         let keys: Vec<String> = KEYS.iter().map(|s| s.to_string()).collect();
         let count = correct_degenerate_best_groups(&mut t, &keys, &w, &[gas], &[error], &[mask(n)], &[vec![WIDTH; w.len()]],
-                                                   &[0.0], (30.0, Some(0.8)), 3.0, 3.0, 2.0, 0.3).unwrap();
+                                                   &[0.0], (30.0, Some(0.8)), 3.0, 3.0, 2.0, 0.1).unwrap();
         (count, t)
     }
 
@@ -283,12 +286,17 @@ mod masked_core_tests {
 
     #[test]
     fn best_table() {
-        for (n, count, flags, flux) in [(0usize, 1i64, (2.0, 1.0), FLUX), (2, 1, (2.0, 3.0), FLUX), (4, 0, (4.0, 4.0), 290.0)] {
+        // Python cdb6bfa: (0, 1, (2, 1), FLUX), (2, 1, (2, 3), FLUX), (3, 1, (2, 3), FLUX), (6, 0, (4, 4), nan)
+        for (n, count, flags) in [(0usize, 1i64, (2.0, 1.0)), (2, 1, (2.0, 3.0)), (3, 1, (2.0, 3.0)), (6, 0, (4.0, 4.0))] {
             let (done, t) = replaced(n);
             assert_eq!(done, count, "masked={n}");
             assert_eq!((cell(&t, &format!("degen_{}_best", KEYS[0])), cell(&t, &format!("degen_{}_best", KEYS[1]))), flags, "masked={n}");
-            assert!((cell(&t, &format!("flux_{}_best", KEYS[1])) / flux - 1.0).abs() <= 0.01, "masked={n}");
-            assert_eq!(cell(&t, &format!("flux_{}_best", KEYS[0])).is_nan(), n < 4, "masked={n}");
+            assert!(cell(&t, &format!("flux_{}_best", KEYS[0])).is_nan(), "masked={n}");
+            if done > 0 {
+                assert!((cell(&t, &format!("flux_{}_best", KEYS[1])) / FLUX - 1.0).abs() <= 0.01, "masked={n}");
+            } else {
+                assert!(cell(&t, &format!("flux_{}_best", KEYS[1])).is_nan(), "masked={n}");
+            }
         }
     }
 
@@ -319,7 +327,7 @@ mod masked_core_tests {
         let mut t = Tab { names: vec![], cols: vec![], len: nrow };
         for (k, n) in names.iter().enumerate() { t.set(n, TabCol::Num(before[k * nrow..(k + 1) * nrow].to_vec(), None)); }
         let keys = lines("keys");
-        let n = correct_degenerate_best_groups(&mut t, &keys, &wave, &gas, &error, &bad, &lsf, &anchor, (p[2], Some(p[3])), p[4], p[5], p[6], 0.3).unwrap();
+        let n = correct_degenerate_best_groups(&mut t, &keys, &wave, &gas, &error, &bad, &lsf, &anchor, (p[2], Some(p[3])), p[4], p[5], p[6], 0.1).unwrap();
         let mut out = Vec::new();
         let mut onames = String::new();
         for (name, c) in t.names.iter().zip(&t.cols) {

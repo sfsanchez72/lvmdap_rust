@@ -2,11 +2,14 @@ Validation and deployment
 =========================
 
 Release binaries are installed separately from the Python
-environment. The current release is 3.2.3, installed on all cluster hosts
-under ``~/.local/opt/lvmdap-rust/3.2.3`` with 3.2.2, 3.2.1, 3.1.4, 3.1.3, 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
+environment. The current release is 3.2.4, installed on all cluster hosts
+under ``~/.local/opt/lvmdap-rust/3.2.4`` with 3.2.3, 3.2.2, 3.2.1, 3.1.4, 3.1.3, 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
 bundle includes ``lvm-dap-run``, ``lvm-dap-conf``, ``lvm-dap-clean-st-mw``,
 ``lvm-dap-yaml-set-z``, ``lvm-dap-pointing-type``, ``lvm-dap-sim``,
 ``lvm-dap-3dcube-gen`` and ``lvm-dap-bin-frame``.
+
+Release 3.2.4 follows the revised rule (sdss/lvmdap cdb6bfa): with less than 0.1 of the profile unmasked the
+group has no measurement (NaN, flag 4), and the error of the filled flux is ``max(0.2, 0.1/visible)`` of it.
 
 Release 3.2.3 follows Python 2.1.6 (sdss/lvmdap e6ffeb2) in the degenerate BEST blends: when a group is replaced
 by its aperture flux, the masked pixels of the brightest line are filled with its Gaussian profile, and a group with

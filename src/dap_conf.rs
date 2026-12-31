@@ -3213,7 +3213,7 @@ pub fn stage_i(a: &mut StageA, d: &StageA2, dd: &StageD, f: &StageF, g: &mut Sta
     let sig3 = list4(ns, "sigma")?[3].ok_or("IndexError: list index out of range")?.f();
     let n_deg = crate::gas_width_degen::correct_degenerate_best_groups(&mut best_tab, &keys, wl, &g.best_input_gas, &eflux_rows, &bad_rows, &h.stage_lsf, &anchor,
         (sig3, Some(py_float(ns.attr("sigma_gas")?)?)), ns.float_or("line_group_n_resolution", 3.0)?, ns.float_or("line_group_window_n_sigma", 3.0)?,
-        ns.float_or("best_degenerate_n_sigma", 2.0)?, ns.float_or("best_degenerate_min_visible", 0.3)?)?;
+        ns.float_or("best_degenerate_n_sigma", 2.0)?, ns.float_or("best_degenerate_min_visible", 0.1)?)?;
     write_back_floats(&mut h.tab_best, &best_tab);
     println!("# BEST degenerate blend groups replaced by aperture flux: {n_deg}");
     let gas_model_best = best_model(&h.tab_best, wl)?;
