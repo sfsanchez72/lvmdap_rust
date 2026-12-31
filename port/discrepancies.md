@@ -3442,3 +3442,8 @@ Owner note lvmdap_ver2/AI/NOTE_RUST_SIII9069_wavelength.md; owner decision to ch
   +11.2 -> -1.8 km/s (NP), +10.9 -> -1.8 (PEK), +11.1 -> -2.1 (BEST); [S III] 9069 flux median ratio 0.9997 (NP), Halpha
   1.0000. PEK ties H I 9015 to [S III] 9069: its PEK offset moves from +10.9 to -1.8 km/s. analysis/siii9069_results.
 - Library tests: 58 pass; npcompat::blas_ddot_matches_emulation fails also on 3.2.1 (environment, pre-existing).
+- Deployment fix after the v3.2.2 tag: the legacy tree must also contain lvmdap/etc (gaia_dr4_bp_rp.dat,
+  gaia_dr4_g23_r31.dat), read from LVMDAP_SOURCE_ROOT by lvm-dap-conf (Gaia annotation) and lvm-dap-clean-st-mw. The
+  release-3.1.x/3.2.1 schedulers point to legacy-8d55494, which has only _legacy (dry runs only so far; the binned
+  feeder used the full 8d55494 reference checkout). deploy/make-legacy-tree.sh now copies ETC (third argument); the
+  installed legacy-8d55494-siii9069 trees (8 hosts) include it. The 3.2.2 schedulers and the feeder use this tree.

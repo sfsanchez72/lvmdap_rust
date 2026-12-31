@@ -11,7 +11,9 @@ listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
   the LMC, while [S III] 9530.98 and the Paschen lines 9015, 9229 and 9546 are not shifted.
   - Line lists: legacy tree `legacy-8d55494-siii9069`, made from the pinned 2.1.6 `_legacy` by
     `deploy/make-legacy-tree.sh` (both lists together; the strong lines are matched to the full list within 0.05 A).
-    Use it as `LVMDAP_SOURCE_ROOT`; the pinned tree reproduces 9068.60.
+    Use it as `LVMDAP_SOURCE_ROOT`; the pinned tree reproduces 9068.60. The tree also carries `lvmdap/etc` (Gaia
+    passband tables) of the same Python commit, which lvm-dap-conf and lvm-dap-clean-st-mw read from
+    `LVMDAP_SOURCE_ROOT` (the script takes it as a third argument since the commit after the v3.2.2 tag).
   - `src/redshift.rs` reference lines: [S III] 9069 at 9069.0 and [S III] 9531 at 9530.98 (was 9068.62 and 9530.62).
   - Columns are renamed from `*_[SIII]_9068.60_*` to `*_[SIII]_9069.00_*`. Parity with Python 2.1.6 differs in
     this line only. For earlier products, v_corrected = v - 13.2 km/s.
