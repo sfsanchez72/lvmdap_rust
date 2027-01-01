@@ -201,7 +201,8 @@ The commands use the same data files as Python:
 
 - The `_legacy/` directory of LVM-DAP 2.1.6 (YAML configurations, emission-line catalogues, masks,
   `gaia_rv_map.fits`, `gas_regions.yaml`, `lvm_LV_galaxies.csv`). `lvm-dap-run` reads it from the directory named
-  by `LVMDAP_SOURCE_ROOT` (the 2.1.6 checkout), and otherwise from this repository's root.
+  by `LVMDAP_SOURCE_ROOT`, and otherwise from this repository's root. Only these data files are read; no Python
+  code runs. Since 3.2.2 this is the legacy tree described below, not a 2.1.6 checkout.
 - The DESI RSP templates, version 57 since 31 December 2026: `desi-d57ts-obs-cl-342.fits` and `desi-d57ts-obs-cl-36.fits`
   (about 255 MB together; Zenodo 10.5281/zenodo.25768488). Version 48 (10.5281/zenodo.24582771) gives a different
   scale of the stellar parameters, so products of the two versions must not be mixed.
@@ -270,10 +271,10 @@ lvm-dap-yaml-set-z --dry-run $FRAME $LEGACY/gaia_rv_map.fits fit.yaml fit-prior.
 lvm-dap-yaml-set-z $FRAME $LEGACY/gaia_rv_map.fits fit.yaml fit-prior.yaml
 ```
 
-Run the survey analysis of a binned frame (the 2.1.6 survey configuration):
+Run the survey analysis of a binned frame with the survey configuration (the 2.1.6 survey YAML of the legacy tree):
 
 ```sh
-export LVMDAP_SOURCE_ROOT=/path/to/lvmdap-2.1.6
+export LVMDAP_SOURCE_ROOT=/path/to/legacy-8d55494-siii9069   # the legacy tree of "Required files"
 lvm-dap-run $FRAME dap-00003489 \
     --rsp-file desi_rsp/desi-d57ts-obs-cl-342.fits \
     --rsp-nl-file desi_rsp/desi-d57ts-obs-cl-36.fits \
@@ -297,7 +298,7 @@ For comparisons, set `random_seed`: without it the seed is the current time, as 
 
 | Variable | Effect |
 | --- | --- |
-| `LVMDAP_SOURCE_ROOT` | Directory holding `_legacy/` for `lvm-dap-run` |
+| `LVMDAP_SOURCE_ROOT` | The legacy tree `legacy-8d55494-siii9069` (`_legacy/` and `lvmdap/etc/`: survey YAML, line lists, masks, Gaia velocity map, LV catalogue, Gaia passbands) |
 | `LVMDAP_NUM_THREADS` | One thread limit for the numerical libraries, checked as in 2.1.6 (a positive integer) |
 | `OPENBLAS_NUM_THREADS` | OpenBLAS threads; use 1 to match Python runs exactly and to respect CPU limits |
 
