@@ -55,7 +55,7 @@ behaviour for parity replays). Release 3.1.1 made frames in which no fibre passe
 strong-stellar cut adopt the integrated stellar fit, as in Python 2.1.6. Since 3.1.0 the release draws the figures with Rizzma or Kuva. The config YAML key
 `plot_backend` chooses the renderer (`rizzma` by default, or `kuva`), and
 the release bundle carries the production configuration
-`share/lvm-dap_SN5_general_3.1.0.yaml`. On binned frames the fibre maps
+`share/lvm-dap_SN5_general_3.1.0.yaml` (`deploy/lvm-dap_SN5_general_3.1.0.yaml` in this repository). On binned frames the fibre maps
 size each marker to its aperture. The measurements do not depend on the
 renderer. Version 3.0.2 remains the final Kuva-only release. See the
 [manual source](docs/sphinx/index.rst) and the
@@ -145,17 +145,22 @@ and the scope of the evidence.
 Requirements, on Linux x86-64:
 
 - Rust stable (tested with 1.100.1) and Cargo, a C compiler, make, pkg-config and the zlib headers. CFITSIO is built
-  from source by the `fitsio-src` dependency, and the vendored Qhull 8.0.2 by `build.rs`.
+  from source by the `fitsio-src` dependency, and the vendored Qhull 8.0.2 by `build.rs`. If Rust is not installed,
+  use `rustup` or `conda install -c conda-forge rust=1.100.1`.
 - The two OpenBLAS builds of the Python wheels, with the `scipy_` symbol prefix: NumPy 2.3.5's ILP64
   `libscipy_openblas64_` (`numpy.libs/`) and SciPy's LP64 `libscipy_openblas` (`scipy.libs/`). Rust never runs
   Python; it calls the library that the Python code calls at each step (NumPy's for NumPy linear algebra, SciPy's for
   `nnls`, `least_squares`, `make_smoothing_spline` and `RBFInterpolator`), which is what makes the results the same
   bits as Python. The release packages bundle both libraries; only a build from source needs the wheels.
+- Install NumPy and SciPy with pip (`pip install numpy==2.3.5 scipy==1.17.0`). The conda-forge packages link
+  against a system BLAS and have no `numpy.libs/` or `scipy.libs/` directories, so the links below cannot be made
+  with them.
+- For `verify.sh`, Python 3.12 with those wheels and PyYAML (`pip install pyyaml`).
 
 ```sh
 git clone https://github.com/sfsanchez72/lvmdap_rust.git
 cd lvmdap_rust
-SP=/path/to/site-packages   # of a Python environment with numpy 2.3.5 and scipy
+SP=/path/to/site-packages   # of a Python environment with the pip wheels numpy 2.3.5 and scipy 1.17.0
 mkdir -p target/blaslink
 ln -s $SP/numpy.libs/libscipy_openblas64_-*.so target/blaslink/libscipy_openblas64_.so
 ln -s $SP/scipy.libs/libscipy_openblas-*.so target/blaslink/libscipy_openblas.so
@@ -204,6 +209,20 @@ The commands use the same data files as Python:
 - LVM SFrames from the DRP archive, for example [DR20](https://dr20.sdss.org/sas/dr20/spectro/lvm/redux/1.2.0/).
 - A Gaia cache directory (written on the first query; `gaia_offline: true` uses only the cache).
 
+Since 3.2.2, `LVMDAP_SOURCE_ROOT` must be the legacy tree `legacy-8d55494-siii9069`, the 2.1.6 `_legacy/` and
+`lvmdap/etc/` with the [S III] 9069 correction. Build it from a checkout of the pinned Python commit (all three
+paths given to the script must be absolute):
+
+```sh
+git clone https://github.com/sdss/lvmdap.git lvmdap-2.1.6
+git -C lvmdap-2.1.6 checkout 8d5549427a5dfd86f21f1d017831c024d18ea1d9
+mkdir legacy-8d55494                       # the pinned tree the script starts from
+cp -a lvmdap-2.1.6/_legacy legacy-8d55494/
+echo 8d55494 > legacy-8d55494/SOURCE_COMMIT
+deploy/make-legacy-tree.sh $PWD/legacy-8d55494 $PWD/legacy-8d55494-siii9069 $PWD/lvmdap-2.1.6/lvmdap/etc
+export LVMDAP_SOURCE_ROOT=$PWD/legacy-8d55494-siii9069
+```
+
 ## Commands
 
 Run `COMMAND --help` for the installed version’s options. The [ancillary workflows](docs/ANCILLARY_WORKFLOWS.md) cover MUSE, MaNGA and historical entry points.
@@ -219,21 +238,36 @@ Run `COMMAND --help` for the installed version’s options. The [ancillary workf
 | `lvm-dap-info-yaml` | Write the configuration recorded in a DAP file's `INFO` |
 | `lvm-dap-pointing-type` | Classify a pointing (Magellanic Clouds, Local Volume galaxy, other) |
 | `lvm-dap-sim` | Simulate LVM spectra from fitted stellar and emission-line products (`openblas64`) |
-| `lvm-dap-yaml-edit` | Edit YAML keys from the command line |
+| `lvm-dap-yaml-edit` | Edit YAML keys from the command line: `IN OUT --key=value` or `--key value`, `--list[i] value` for list items, `--create-missing` to add absent keys |
 | `lvm-dap-yaml-set-z` | Set the redshift prior from the Gaia velocity map |
 | `lvmdap-stellar`, `lvmdap-trace` | Development drivers for the stellar kinematics routines and the input readers |
 | `lvmdap-plot-*`, `lvmdap-compare-plot` | Figures with kuva (`plots` feature) |
 
 ### Examples
 
-The commands below were run with this release. `FRAME` is a binned SFrame (here `lvmSFrame-bin-00003489.fits`) and
-`LEGACY` the 2.1.6 `_legacy/` directory.
+The commands below were run with this release. `FRAME` is a binned SFrame (here `lvmSFrame-bin-00003489.fits`;
+`lvm-dap-bin-frame` makes one from an unbinned SFrame) and `LEGACY` the `_legacy/` directory of
+`LVMDAP_SOURCE_ROOT`.
 
-Edit a configuration and preview the Gaia redshift prior:
+The 2.1.6 survey YAML holds the paths of the production machines and the version 48 templates (`output_path`,
+`lvmdap_dir`, `rsp-file`, `rsp-nl-file`), and its line lists, mask and configuration are relative paths
+(`../_legacy/...`). `lvm-dap-run` rewrites them; to run `lvm-dap-conf` directly, set them first:
 
 ```sh
-lvm-dap-yaml-edit --create-missing $LEGACY/lvm-dap_SN5_general_2.1.6.yaml fit.yaml --gzip=true
+lvm-dap-yaml-edit --create-missing $LEGACY/lvm-dap_SN5_general_2.1.6.yaml fit.yaml --gzip=true \
+    --output_path=$PWD/results_conf/ --lvmdap_dir=$LVMDAP_SOURCE_ROOT \
+    --rsp-file=$PWD/desi_rsp/desi-d57ts-obs-cl-342.fits --rsp-nl-file=$PWD/desi_rsp/desi-d57ts-obs-cl-36.fits \
+    --emission-lines-file=$LEGACY/emission_lines_strong.LVM \
+    --emission-lines-file-long=$LEGACY/emission_lines_long_list.LVM \
+    --emission-lines-file-sky=$LEGACY/emission_lines_sky.LVM \
+    --mask-file=$LEGACY/mask_bands_LVM_sky.txt --config-file=$LEGACY/auto_ssp_LVM.config
+```
+
+Preview the Gaia redshift prior (`--dry-run` prints it and writes nothing), then write `fit-prior.yaml`:
+
+```sh
 lvm-dap-yaml-set-z --dry-run $FRAME $LEGACY/gaia_rv_map.fits fit.yaml fit-prior.yaml
+lvm-dap-yaml-set-z $FRAME $LEGACY/gaia_rv_map.fits fit.yaml fit-prior.yaml
 ```
 
 Run the survey analysis of a binned frame (the 2.1.6 survey configuration):
@@ -247,7 +281,7 @@ lvm-dap-run $FRAME dap-00003489 \
     --fiber-workers 2 --output-profile compact
 ```
 
-Run `lvm-dap-conf` directly with a prepared YAML, and extract the configuration of a product:
+Run `lvm-dap-conf` directly with the YAML prepared above, and extract the configuration of a product:
 
 ```sh
 lvm-dap-conf $FRAME dap-00003489 fit-prior.yaml
@@ -362,6 +396,13 @@ Limitations of sigma*:
   with bright stars). Inputs without real data use synthetic files in the same format, marked as such.
 - Tolerances exist only where the owner set them, for example 1e-8 arcsec for world coordinates through `fits-well`.
 - `verify.sh` runs the regression checks; every commit must pass it.
+- The bit-for-bit checks hold on the CPUs where the references were made (Intel i7-14700, AVX2, no AVX-512).
+  OpenBLAS and NumPy choose their kernels at run time from the CPU, and their summation order differs between
+  kernels. On an AVX-512 machine an independent install found `tests/check_stellar.py` failing by one chi2 value
+  (1.8931777660978477 against 1.8931777660994933, a relative difference of 9e-13); with
+  `OPENBLAS_CORETYPE=Haswell` that check passed and `tests/check_reference.py` differed by 0.0018 km/s in one
+  velocity error (tolerance 0.001). The tolerances are not changed for this: the differences come from the CPU
+  kernel, not from the algorithm. To reproduce the references exactly, run `verify.sh` on an AVX2 machine.
 
 ## Documented differences from 2.1.6
 
