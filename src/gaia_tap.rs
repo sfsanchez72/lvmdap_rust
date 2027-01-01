@@ -18,7 +18,9 @@
 //!   mapping; `?`, space and NUL masked), `char` (never masked; fixed size cut at the first NUL in binary). BINARY
 //!   streams use the converter masks; BINARY2 ORs the per-row null bitmap, except for char columns (astropy issue
 //!   8995). No table: `ValueError: No table found`.
-//!   Refused (Unsupported): FITS serialization, remote streams, numeric arrays, unicodeChar, bit and complex
+//!   `unicodeChar` (31 Dec 2026, SIMBAD's filter table: astropy's UnicodeChar, text like `char`; binary cells
+//!   UTF-16BE, a variable cell's length counts characters, a fixed cell is cut at the first NUL; never masked).
+//!   Refused (Unsupported): FITS serialization, remote streams, numeric arrays, bit and complex
 //!   columns, malformed XML or rows, and values astropy would reject with an exception (its error texts are not
 //!   replicated).
 //! - [`urlopen_post`] / [`tap`] (feature `tap`, ureq + rustls): the POST to `{archive}/sync` with the same
@@ -162,7 +164,7 @@ fn fix_id(id: &str) -> String {
 // ------------------------------------------------------------------ fields and converters
 
 #[derive(Clone, Debug, PartialEq)]
-enum Dt { I64, I32, I16, U8, F64, F32, Bool, CharVar, CharFixed(usize) }
+enum Dt { I64, I32, I16, U8, F64, F32, Bool, CharVar, CharFixed(usize), UniVar, UniFixed(usize) }
 
 #[derive(Clone, Debug)]
 struct Field { name: String, dt: Dt, null: Option<String>, description: Option<String> }
@@ -185,6 +187,12 @@ fn field_of(attrs: &[(String, String)], null: Option<String>, description: Optio
             None => Dt::CharFixed(1),
             Some(a) if a.ends_with('*') => { a.trim_end_matches('*').parse::<usize>().map_err(|_| unsup("bad char arraysize"))?; Dt::CharVar }
             Some(a) => Dt::CharFixed(a.parse().map_err(|_| unsup("bad char arraysize"))?),
+        },
+        "unicodeChar" => match arraysize {
+            Some("*") => Dt::UniVar,
+            None => Dt::UniFixed(1),
+            Some(a) if a.ends_with('*') => { a.trim_end_matches('*').parse::<usize>().map_err(|_| unsup("bad unicodeChar arraysize"))?; Dt::UniVar }
+            Some(a) => Dt::UniFixed(a.parse().map_err(|_| unsup("bad unicodeChar arraysize"))?),
         },
         _ if arraysize.is_some() && arraysize != Some("1") => return Err(unsup("numeric array column")),
         "long" => Dt::I64, "int" => Dt::I32, "short" => Dt::I16, "unsignedByte" => Dt::U8,
@@ -229,7 +237,7 @@ impl ColBuf {
     fn new(dt: &Dt) -> ColBuf {
         match dt { Dt::I64 => ColBuf::I64(vec![]), Dt::I32 => ColBuf::I32(vec![]), Dt::I16 => ColBuf::I16(vec![]), Dt::U8 => ColBuf::U8(vec![]),
                    Dt::F64 => ColBuf::F64(vec![]), Dt::F32 => ColBuf::F32(vec![]), Dt::Bool => ColBuf::Bool(vec![]),
-                   Dt::CharVar | Dt::CharFixed(_) => ColBuf::Text(vec![]) }
+                   Dt::CharVar | Dt::CharFixed(_) | Dt::UniVar | Dt::UniFixed(_) => ColBuf::Text(vec![]) }
     }
     fn push_int(&mut self, v: i128) {
         match self { ColBuf::I64(c) => c.push(v as i64), ColBuf::I32(c) => c.push(v as i32), ColBuf::I16(c) => c.push(v as i16),
@@ -289,8 +297,8 @@ fn parse_cell(f: &Field, col: &mut ColBuf, v13: bool, cell: &str) -> Result<bool
             Ok(m)
         }
         // the record array's `U{n}` field keeps the first n characters of a longer cell
-        Dt::CharFixed(n) => { if let ColBuf::Text(c) = col { c.push(cell.chars().take(*n).collect()) } Ok(false) }
-        Dt::CharVar => { if let ColBuf::Text(c) = col { c.push(cell.to_string()) } Ok(false) }
+        Dt::CharFixed(n) | Dt::UniFixed(n) => { if let ColBuf::Text(c) = col { c.push(cell.chars().take(*n).collect()) } Ok(false) }
+        Dt::CharVar | Dt::UniVar => { if let ColBuf::Text(c) = col { c.push(cell.to_string()) } Ok(false) }
     }
 }
 
@@ -334,7 +342,27 @@ fn bin_cell(f: &Field, col: &mut ColBuf, r: &mut Reader) -> Result<Option<bool>,
             if let ColBuf::Text(x) = col { x.push(String::from_utf8(s.to_vec()).unwrap()) }
             false
         }
+        // astropy UnicodeChar: `read(length * 2).decode('utf_16_be')` (variable) or `read(arraysize * 2)`, decoded and cut
+        // at the first NUL (fixed)
+        Dt::UniVar => {
+            let n = num!(u32, 4) as usize;
+            let s = match r.take(2 * n) { None => return Ok(None), Some(x) => x };
+            if let ColBuf::Text(x) = col { x.push(utf16be(s)?) }
+            false
+        }
+        Dt::UniFixed(n) => {
+            let s = match r.take(2 * *n) { None => return Ok(None), Some(x) => x };
+            let s = utf16be(s)?;
+            if let ColBuf::Text(x) = col { x.push(match s.find('\0') { Some(e) => s[..e].to_string(), None => s }) }
+            false
+        }
     }))
+}
+
+/// `bytes.decode('utf_16_be')`; invalid surrogates raise in Python (text not replicated).
+fn utf16be(b: &[u8]) -> Result<String, String> {
+    let u: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+    String::from_utf16(&u).map_err(|_| unsup("invalid UTF-16 unicodeChar cell"))
 }
 
 fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
@@ -501,7 +529,7 @@ pub fn votable_table(payload: &[u8]) -> Result<Vec<GCol>, String> {
                     let Some(bits) = r.take(nb) else { break };
                     for (c, m) in rowmask.iter_mut().enumerate() {
                         *m = bits[c / 8] & (0x80 >> (c % 8)) != 0;
-                        if matches!(fields[c].dt, Dt::CharVar | Dt::CharFixed(_)) { *m = false; }
+                        if matches!(fields[c].dt, Dt::CharVar | Dt::CharFixed(_) | Dt::UniVar | Dt::UniFixed(_)) { *m = false; }
                     }
                 }
                 // read the whole row first: a truncated row is dropped (astropy writes a row only when complete)
@@ -608,4 +636,22 @@ pub fn tap(archive: &str, adql: &str, timeout: f64) -> Result<Vec<GCol>, String>
     let url = format!("{}/sync", archive.trim_end_matches('/'));
     let payload = urlopen_post(&url, request.as_bytes(), timeout)?;
     lower_names(votable_table(&payload)?)
+}
+
+#[cfg(test)]
+mod unicode_char_tests {
+    use crate::gaia_live::GData;
+
+    /// A BINARY table with char and unicodeChar (variable and fixed) columns; expected values from astropy 5.3.4
+    /// `parse(...).get_first_table().to_table()` on the same bytes. SIMBAD's filter table has a unicodeChar column.
+    #[test]
+    fn unicode_char_binary() {
+        let doc = "<?xml version=\"1.0\"?><VOTABLE version=\"1.4\" xmlns=\"http://www.ivoa.net/xml/VOTable/v1.3\"><RESOURCE type=\"results\"><TABLE>\n<FIELD name=\"name\" datatype=\"char\" arraysize=\"*\"/><FIELD name=\"description\" datatype=\"unicodeChar\" arraysize=\"*\"/><FIELD name=\"f\" datatype=\"unicodeChar\" arraysize=\"4\"/>\n<DATA><BINARY><STREAM encoding=\"base64\">AAAAAmFiAAAACABGAGkAbAB0AHIAZQAgAOkASAOxAAAAAAAAAAAAAAABAHgAYQBiAGMAZA==</STREAM></BINARY></DATA></TABLE></RESOURCE></VOTABLE>";
+        let cols = super::votable_table_names(doc.as_bytes()).unwrap();
+        let text = |k: usize| match &cols[k].data { GData::Text(v) => v.clone(), _ => panic!("not text") };
+        assert_eq!(text(0), ["ab", ""]);
+        assert_eq!(text(1), ["Filtre é", "x"]);
+        assert_eq!(text(2), ["Hα", "abcd"]);
+        assert!(cols.iter().all(|c| c.mask.as_ref().map(|m| m.iter().all(|&x| !x)).unwrap_or(true)));
+    }
 }

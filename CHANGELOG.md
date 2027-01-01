@@ -13,6 +13,10 @@ listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 - Continuum ratio (owner decision of 2026-12-31, same version): the D8 rule of 25 Dec 2026 (ratio exactly 1 where the
   stellar model is <= 0, in `get_ratio` and `SPS_subtract_continuum`) also applies to the third copy of the
   expression, `StPopSynt._subtract_continuum` in the gas fit, which still refused those fibres (4 Local Volume frames).
+- SIMBAD lookups (2027-01-01, same version): the VOTable reader accepts `unicodeChar` columns (text, like astropy's
+  UnicodeChar), which SIMBAD's answers now contain. Before, every SIMBAD lookup failed ("numeric array column") and a
+  galaxy outside the LV table ran as a MW field. Checked against Python 2.1.6 with an empty table: NGC 4945 (61394)
+  and a MW field (60797) give the same type, name, redshift and source. NED handling is unchanged (as in Python).
 - Local Volume frames without MW background apertures (owner decision of 2026-12-31, same version): with the YAML key
   `mw_donor_table`, `lvm-dap-clean-st-mw` takes the nearest Milky Way pointing (`mw_donor_rules`, default
   `[gaia, gaia-mixed]`) of an index of the 2.1.6 binned `avg_` DAP files (expnum, ra, dec, MW rule, file), reads the
