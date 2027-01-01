@@ -6,6 +6,8 @@ listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
 ## 3.2.4 (2026-12-31)
 
+- `lvm-dap-yaml-edit --help` lists the override syntax (`--KEY=VALUE`, `--A.B`, `--KEY[i]`) and an example after
+  the Python 2.1.6 text (owner decision 2027-01-01, port/discrepancies.md). Parsing is unchanged.
 - Input masks of any integer or float type (same version, 2027-01-01): the `MASK` extension was read only as uint8,
   and files with an int64 mask (for example mosaicked RSS files) stopped with `MASK dtype int64 not yet replicated`.
   As in Python, a pixel is bad where `MASK != 0`, for every dtype. Binned frame 6109 with its uint8 mask and with the

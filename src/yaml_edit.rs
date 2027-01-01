@@ -181,6 +181,8 @@ pub fn parse_override_tokens(argv: &[String]) -> Result<Vec<(String, String)>, S
 fn edit_parser_texts(prog: &str) -> (String, String) {
     let usage = format!("usage: {prog} [-h] [--create-missing] input_yaml output_yaml\n");
     let help = format!("{usage}\nEdit YAML by overriding existing keys from the command line.\n\npositional arguments:\n  input_yaml        Input YAML file\n  output_yaml       Output YAML file\n\noptions:\n  -h, --help        show this help message and exit\n  --create-missing  Allow creating missing keys along a path (default: error if key missing).\n");
+    // Rust addition after the Python 2.1.6 help (owner decision 2027-01-01, port/discrepancies.md); parsing unchanged.
+    let help = format!("{help}\noverrides:\n  --KEY=VALUE, --KEY VALUE  set KEY; VALUE is read as YAML (numbers, true/false, lists such as [0,4])\n  --A.B=VALUE               nested key B of the mapping A\n  --KEY[i]=VALUE            item i of the list KEY\n  Keys must already exist unless --create-missing is given.\n\nexample:\n  {prog} in.yaml out.yaml --N_MC=25 --sigma[3]=90\n");
     (usage, help)
 }
 

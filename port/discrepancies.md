@@ -3532,3 +3532,7 @@ Map fonts (same decision): the title, axis labels and tick labels of the Rizzma 
   pointing's avg_ file (AVG_PARAM_STATS, source BEST, `flux|vel|disp_<line>_best` mean, flux `error`). Up to the 10
   nearest eligible pointings are tried for a finite positive Hα flux; otherwise the run stops with an error naming
   them.
+- `lvm-dap-yaml-edit --help` (1 Jan 2027, owner): after the Python 2.1.6 help text, which is unchanged, the Rust help
+  adds an "overrides" section (`--KEY=VALUE` / `--KEY VALUE` read as YAML, `--A.B` nested keys, `--KEY[i]` list items,
+  `--create-missing`) and an example. Only the help differs; parsing, messages, errors and exit codes are those of
+  Python. Reason: an independent install found the help showed only `--create-missing`, not the override syntax.
