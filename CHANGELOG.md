@@ -6,6 +6,10 @@ listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
 ## 3.2.4 (2026-12-31)
 
+- Input masks of any integer or float type (same version, 2027-01-01): the `MASK` extension was read only as uint8,
+  and files with an int64 mask (for example mosaicked RSS files) stopped with `MASK dtype int64 not yet replicated`.
+  As in Python, a pixel is bad where `MASK != 0`, for every dtype. Binned frame 6109 with its uint8 mask and with the
+  same mask as int64 gives identical products.
 - MW component of Local Volume refits (owner decision of 2026-12-31, same version): when the two BEST Hα velocities
   cannot identify the MW component (no second component, or equal medians), the run no longer stops with the Python
   ValueError; the component whose median Hα velocity is nearest the MW guess (0 km/s) is used, C01 when none has a

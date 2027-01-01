@@ -153,8 +153,13 @@ pub fn load_input_data(args: &InputArgs, ny_range: Option<(i64, i64)>, nx_range:
     // 3. bad pixels
     let input_mask = r.mask.ok_or("load_LVM_rss returned no mask")?;
     let im: Vec<bool> = match &input_mask {
+        // `input_mask != 0` for any dtype (NaN != 0 is True in NumPy and in Rust)
         Arr::U8(v) => v.iter().map(|&m| m != 0).collect(),
-        other => return Err(format!("MASK dtype {} not yet replicated", other.dtype()).into()),
+        Arr::I16(v) => v.iter().map(|&m| m != 0).collect(),
+        Arr::I32(v) => v.iter().map(|&m| m != 0).collect(),
+        Arr::I64(v) => v.iter().map(|&m| m != 0).collect(),
+        Arr::F32(v) => v.iter().map(|&m| m != 0.0).collect(),
+        Arr::F64(v) => v.iter().map(|&m| m != 0.0).collect(),
     };
     if im.len() != nrow * ncol {
         return Err("ValueError: MASK shape != FLUX shape".into());
@@ -239,7 +244,9 @@ fn take_rows_arr(a: &Arr, ncol: usize, keep: &[bool]) -> Result<Arr> {
         Arr::F64(v) => Arr::F64(take_rows(v, ncol, keep)),
         Arr::F32(v) => Arr::F32(take_rows(v, ncol, keep)),
         Arr::U8(v) => Arr::U8(take_rows(v, ncol, keep)),
-        other => return Err(format!("dtype {} not yet replicated", other.dtype()).into()),
+        Arr::I16(v) => Arr::I16(take_rows(v, ncol, keep)),
+        Arr::I32(v) => Arr::I32(take_rows(v, ncol, keep)),
+        Arr::I64(v) => Arr::I64(take_rows(v, ncol, keep)),
     })
 }
 

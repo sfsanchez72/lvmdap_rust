@@ -169,6 +169,10 @@ export LD_LIBRARY_PATH=$SP/numpy.libs:$SP/scipy.libs:$PWD/vendor/qhull-8.0.2/lib
 target/release/lvm-dap-conf --version
 ```
 
+`LD_LIBRARY_PATH` must be set in every new shell before any command is run (otherwise they stop with "error while
+loading shared libraries"). Put the `export` line, with absolute paths, in the shell profile or in the activation
+script of the conda environment (`$CONDA_PREFIX/etc/conda/activate.d/`). The release packages do not need it.
+
 Cargo features:
 
 | Feature | Purpose |
@@ -206,22 +210,39 @@ The commands use the same data files as Python:
 - The DESI RSP templates, version 57 since 31 December 2026: `desi-d57ts-obs-cl-342.fits` and `desi-d57ts-obs-cl-36.fits`
   (about 255 MB together; Zenodo 10.5281/zenodo.25768488). Version 48 (10.5281/zenodo.24582771) gives a different
   scale of the stellar parameters, so products of the two versions must not be mixed.
-  [DESI RSP library on Zenodo](https://doi.org/10.5281/zenodo.24582771)
+  [DESI RSP library version 57 on Zenodo](https://doi.org/10.5281/zenodo.25768488)
 - LVM SFrames from the DRP archive, for example [DR20](https://dr20.sdss.org/sas/dr20/spectro/lvm/redux/1.2.0/).
 - A Gaia cache directory (written on the first query; `gaia_offline: true` uses only the cache).
 
 Since 3.2.2, `LVMDAP_SOURCE_ROOT` must be the legacy tree `legacy-8d55494-siii9069`, the 2.1.6 `_legacy/` and
 `lvmdap/etc/` with the [S III] 9069 correction. Build it from a checkout of the pinned Python commit (all three
-paths given to the script must be absolute):
+paths given to the script must be absolute). Run it from a data directory outside the Rust repository, with
+`RUST` the path of the Rust clone:
 
 ```sh
+RUST=/path/to/lvmdap_rust
+mkdir -p lvmdap_data && cd lvmdap_data
 git clone https://github.com/sdss/lvmdap.git lvmdap-2.1.6
 git -C lvmdap-2.1.6 checkout 8d5549427a5dfd86f21f1d017831c024d18ea1d9
 mkdir legacy-8d55494                       # the pinned tree the script starts from
 cp -a lvmdap-2.1.6/_legacy legacy-8d55494/
 echo 8d55494 > legacy-8d55494/SOURCE_COMMIT
-deploy/make-legacy-tree.sh $PWD/legacy-8d55494 $PWD/legacy-8d55494-siii9069 $PWD/lvmdap-2.1.6/lvmdap/etc
+$RUST/deploy/make-legacy-tree.sh $PWD/legacy-8d55494 $PWD/legacy-8d55494-siii9069 $PWD/lvmdap-2.1.6/lvmdap/etc
 export LVMDAP_SOURCE_ROOT=$PWD/legacy-8d55494-siii9069
+```
+
+Download the two templates into `desi_rsp/` of the same data directory and check them against the `MD5SUMS` of
+the record. Zenodo limits the request rate (HTTP 429); `--retry` waits and tries again, and the commands can be
+repeated if a download still fails:
+
+```sh
+mkdir -p desi_rsp && cd desi_rsp
+Z=https://zenodo.org/api/records/25768488/files
+for f in MD5SUMS desi-d57ts-obs-cl-342.fits desi-d57ts-obs-cl-36.fits; do
+    curl -fL --retry 8 --retry-delay 30 -o $f $Z/$f/content
+done
+grep -E ' desi-d57ts-obs-cl-(342|36)\.fits$' MD5SUMS | md5sum -c
+cd ..
 ```
 
 ## Commands
@@ -246,7 +267,8 @@ Run `COMMAND --help` for the installed version’s options. The [ancillary workf
 
 ### Examples
 
-The commands below were run with this release. `FRAME` is a binned SFrame (here `lvmSFrame-bin-00003489.fits`;
+The commands below were run with this release, from the data directory above (`desi_rsp/` and the outputs are
+relative to it). `FRAME` is a binned SFrame (here `lvmSFrame-bin-00003489.fits`;
 `lvm-dap-bin-frame` makes one from an unbinned SFrame) and `LEGACY` the `_legacy/` directory of
 `LVMDAP_SOURCE_ROOT`.
 
@@ -404,6 +426,7 @@ Limitations of sigma*:
   `OPENBLAS_CORETYPE=Haswell` that check passed and `tests/check_reference.py` differed by 0.0018 km/s in one
   velocity error (tolerance 0.001). The tolerances are not changed for this: the differences come from the CPU
   kernel, not from the algorithm. To reproduce the references exactly, run `verify.sh` on an AVX2 machine.
+  When a check fails on an AVX-512 CPU, `verify.sh` prints this explanation and still exits with the error.
 
 ## Documented differences from 2.1.6
 
