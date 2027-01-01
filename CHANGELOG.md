@@ -1,6 +1,6 @@
 # Changelog
 
-Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) on the branch `port/lvmdap-rust`; a
+Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) (development branch `port/lvmdap-rust`; `main` in the public repository); a
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 

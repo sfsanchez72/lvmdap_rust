@@ -146,16 +146,21 @@ Requirements, on Linux x86-64:
 
 - Rust stable (tested with 1.100.1) and Cargo, a C compiler, make, pkg-config and the zlib headers. CFITSIO is built
   from source by the `fitsio-src` dependency, and the vendored Qhull 8.0.2 by `build.rs`.
-- The ILP64 OpenBLAS with the `scipy_` symbol prefix (`libscipy_openblas64_.so`), the same library as the NumPy 2.3.5
-  wheel. Linking the same library is what makes the linear algebra give the same bits as Python.
+- The two OpenBLAS builds of the Python wheels, with the `scipy_` symbol prefix: NumPy 2.3.5's ILP64
+  `libscipy_openblas64_` (`numpy.libs/`) and SciPy's LP64 `libscipy_openblas` (`scipy.libs/`). Rust never runs
+  Python; it calls the library that the Python code calls at each step (NumPy's for NumPy linear algebra, SciPy's for
+  `nnls`, `least_squares`, `make_smoothing_spline` and `RBFInterpolator`), which is what makes the results the same
+  bits as Python. The release packages bundle both libraries; only a build from source needs the wheels.
 
 ```sh
-git clone -b port/lvmdap-rust https://github.com/<owner>/lvmdap_rust.git
+git clone https://github.com/sfsanchez72/lvmdap_rust.git
 cd lvmdap_rust
+SP=/path/to/site-packages   # of a Python environment with numpy 2.3.5 and scipy
 mkdir -p target/blaslink
-ln -s /path/to/site-packages/numpy.libs/libscipy_openblas64_-*.so target/blaslink/libscipy_openblas64_.so
+ln -s $SP/numpy.libs/libscipy_openblas64_-*.so target/blaslink/libscipy_openblas64_.so
+ln -s $SP/scipy.libs/libscipy_openblas-*.so target/blaslink/libscipy_openblas.so
 LIBRARY_PATH=$PWD/target/blaslink cargo build --release --locked --features "openblas64 qhull tap wcs plots rizzma"
-export LD_LIBRARY_PATH=/path/to/site-packages/numpy.libs:$PWD/vendor/qhull-8.0.2/lib
+export LD_LIBRARY_PATH=$SP/numpy.libs:$SP/scipy.libs:$PWD/vendor/qhull-8.0.2/lib
 target/release/lvm-dap-conf --version
 ```
 
