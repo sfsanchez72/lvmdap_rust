@@ -13,8 +13,10 @@ uncertainties and configuration. The MODEL FITS file records the observed
 spectra, uncertainties and fitted components.
 
 The port is complete. Release 3.2.4 (31 December 2026) is the final release of the port
-and the version used for the binned LVM production. Later changes will be maintenance
-releases that follow the Python 2.1.6 branch.
+and the version of the current binned LVM production. Release 3.2.5 (January 2027) makes
+the Fourier-space fit (``stellar_kinematics_method: fourier``) the default estimate of the
+stellar velocity and velocity dispersion, as in Python 2.1.7. Results that do not depend on
+the stellar kinematics do not change.
 
 The `scientific comparison dashboard <_static/scientific-comparisons/index.html>`_
 collects saved validation figures, numerical tables and performance

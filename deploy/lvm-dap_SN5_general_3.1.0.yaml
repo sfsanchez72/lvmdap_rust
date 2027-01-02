@@ -64,10 +64,34 @@ peak_threshold: 2
 n_cut_peaks: 1
 velocity_tolerance: 150
 # Stellar v* and sigma*: fit3d (FIT3D search), nnls (NNLS of the rsp-nl-file templates), grid (2D v*/sigma*
-# grid at 5 km/s with the previous fit's template, LV: brightest spectrum) or grid_self (production:
-# the FIT3D search is the first loop, then a narrow grid around its v*, sigma* with that star's own
-# template; the LV refit turns grid_self into grid); nnls/grid/grid_self then run FIT3D with both fixed
-stellar_kinematics_method: grid_self
+# grid at 5 km/s with the previous fit's template, LV: brightest spectrum) or grid_self (production
+# until 3.2.4: the FIT3D search is the first loop, then a narrow grid around its v*, sigma* with that
+# star's own template; the LV refit turns grid_self into grid); nnls/grid/grid_self then run FIT3D with
+# both fixed. Without this key (or null) the method is fourier, as in Python 2.1.7.
+# 3.2.5 (Rust only; production default since 3.2.5, owner decision 2027-01-01): fourier (v* and
+# sigma* of the directly fitted spectra by direct fitting of the
+# rsp-nl-file templates convolved with a Gaussian LOSVD in Fourier space, the method of Cappellari &
+# Emsellem 2004 and Cappellari 2017, independent implementation) or fourier_grid (v* from fourier,
+# sigma* from the grid_self grid with its velocity axis centred on that v*); both at the grid_self
+# step, then FIT3D with both fixed
+stellar_kinematics_method: fourier
+# fourier/fourier_grid: degree of the multiplicative Legendre polynomial (null = 4) and, for
+# fourier_grid, half width (km/s) of the velocity axis of the sigma* grid (null = 5)
+stellar_fourier_mdegree: null
+stellar_hybrid_vel_range: null
+# Stellar velocity window (km/s) around the integrated stellar/gas velocities and half width of the
+# LV grid search; null = velocity_tolerance. lvm-dap-clean-st-mw sets 500 in the LV refit (3.2.5)
+stellar_velocity_tolerance: null
+# Rest-frame wavelengths (AA) masked (+-3 LSF, at the emission-line and gas redshifts) in the stellar
+# kinematics step (grid_self, fourier, fourier_grid) in addition to emission-lines-file; null = none.
+# Off in the survey configuration (owner decision 2027-01-01, after the test on the four binned frames: in
+# IC 1613 the mask moved v* about 40 km/s away from the systemic velocity; the gain in the simulations probably came
+# from emission lines injected from DAP gas fluxes that contain residuals of the stellar subtraction).
+# Optional list for bright nebular fields, as in Python 2.1.7 (5bab2b3): the H I, He I, [Ne III] and [S II]
+# lines of emission_lines_long_list.LVM inside 3750-4200 AA:
+# [3750.15, 3770.63, 3797.90, 3819.61, 3835.38, 3868.75, 3888.65, 3889.05, 3964.73, 3967.46, 3970.07, 4009.26,
+#  4026.19, 4068.60, 4076.35, 4120.81, 4143.76]
+stellar_kinematics_mask_lines: null
 # grid_self outside the LV refit, directly fitted (bright) spectra only: half widths (km/s) of the
 # grid around the first-loop v* and sigma* (sigma* stays within the stellar_sigma limits, or the
 # 'sigma' limits when stellar_sigma is null). null = velocity_tolerance / 5 (30 km/s).

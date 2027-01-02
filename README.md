@@ -19,15 +19,17 @@ Reference: [sdss/lvmdap 2.1.6 at commit 8d55494](https://github.com/sdss/lvmdap/
 
 ## Project status
 
-The port is complete. Version 3.2.4 (31 December 2026) is the final release of the port and the
-version used for the binned LVM production with Slurm. It implements the full functional inventory of
-Python LVM-DAP 2.1.6, including the later Python 2.1.6 revisions listed below. The evidence and its limits are given
-in the validation table below and in the Rust manuscript. Later changes will be maintenance releases that follow
-the Python 2.1.6 branch.
+The port is complete. It implements the full functional inventory of Python LVM-DAP 2.1.6, including the later
+Python 2.1.6 revisions listed below. Version 3.2.4 (31 December 2026) was the final release of the port. Version 3.2.5
+(January 2027) adds a new estimate of the stellar kinematics, which is the production default, as in Python 2.1.7. The evidence and its limits are given in the validation table below and in the Rust manuscript.
 
 ## Current release
 
-Version 3.2.4 is the current release and the recommended Rust version.
+Version 3.2.5 is the current release and the recommended Rust version.
+It derives the stellar velocity and velocity dispersion of the directly fitted spectra by fitting the templates
+convolved with a Gaussian line-of-sight velocity distribution in Fourier space (`stellar_kinematics_method: fourier`,
+the default of the survey configuration; see below). The Local Volume refit uses a stellar velocity window of
+500 km/s (`stellar_velocity_tolerance`), and `nx_range`/`ny_range` select a part of the frame as in Python.
 Its figures are written as PNG by Rizzma. The sky maps use the axis ratio 1/cos(Dec), as matplotlib does in Python,
 and the markers of binned frames have the size of their apertures. The colour scale of the maps spans the 1st to
 99th percentiles of the values (Python: 2nd to 98th; YAML key `map_percentiles`, `[2, 98]` restores Python). Map titles, axis labels and tick
@@ -66,6 +68,29 @@ collects saved spectral fits, RGB maps, aperture diagnostics, numerical
 comparisons and performance measurements. The
 [Rust manuscript draft](docs/MANUSCRIPT_RUST.md) describes the methods
 and the scope of the evidence.
+
+### Version 3.2.5
+
+- `stellar_kinematics_method: fourier` (survey default): for the directly fitted spectra, v* and sigma* from a direct
+  fit of the rsp-nl-file templates convolved with a Gaussian LOSVD in Fourier space (the method of Cappellari &
+  Emsellem 2004 and Cappellari 2017; an independent implementation that contains no pPXF code), with NNLS weights and
+  a multiplicative Legendre polynomial (`stellar_fourier_mdegree`, 4), followed by FIT3D with both fixed. A missing
+  or null entry also selects `fourier`, as in Python 2.1.7. In the simulations of the paper (S/N 20) the velocity rms drops
+  from 71 to 15 km/s (sigma* 12-199 km/s) and from 21 to 9 km/s (sigma* 3-28 km/s). sigma* has a positive bias of
+  about +10 to +30 km/s, mostly from gas emission lines left unmasked in the fit window, and values below about 40 km/s (one pixel of the fit) are not
+  resolved.
+- `stellar_kinematics_mask_lines` (optional, off in the survey configuration; the YAML comment lists the 17 H I,
+  He I, [Ne III] and [S II] lines of `emission_lines_long_list.LVM` between 3750 and 4200 Å of Python 2.1.7): rest wavelengths masked (+-3 LSF, at the line-mask and
+  gas redshifts) in the stellar kinematics step of `grid_self`, `fourier` and `fourier_grid`. In the binned Rosette
+  simulation (S/N 20) the velocity rms drops from 51 to 15 km/s, the slope from 1.16 to 1.00 and the sigma* scatter
+  from 41 to 22 km/s. On observed frames it did not help (IC 1613: median v* 40 km/s further from the systemic
+  velocity), so it is off by default.
+- `stellar_kinematics_method: fourier_grid`: v* from `fourier`, sigma* from the `grid_self` grid centred on it
+  (`stellar_hybrid_vel_range`, 5 km/s). It gave no gain in sigma* in the simulations.
+- `stellar_velocity_tolerance` (km/s, null = `velocity_tolerance`): stellar velocity window and LV grid half width.
+  `lvm-dap-clean-st-mw` sets 500 in the Local Volume refit, where the window was 150 km/s around the integrated
+  velocity (NGC 1365: 1340-1772 km/s, now 990-2114 km/s).
+- `nx_range` and `ny_range` update the header as Python 2.1.6 does, instead of stopping with `Unsupported`.
 
 ### Version 3.2.4
 
@@ -338,11 +363,12 @@ and the paths of the run.
 
 ## Deployment and validation status
 
-The verified 3.2.4 bundle and the legacy tree `legacy-8d55494-siii9069` are installed on node E, node A, node B,
+The verified 3.2.5 bundle (commit 0494669, 1 January 2027) and the legacy tree `legacy-8d55494-siii9069` are installed on node E, node A, node B,
 node C, node D, node F, the report host and the Slurm controller, alongside the earlier releases for
-rollback (3.1.0 included). The the Slurm controller schedulers of this release are
-`release-3.2.4/run_lvm_dap_rust_v324{,_bin}.pl` (job names `LVMRUST324_140_<id>` and
-`LVMRUST324_BIN_<id>`, directories `.../1.4.0-alpha{,-bin}/3.2.4/`). Older hosts use the private release runtime described in
+rollback (3.2.4 and 3.1.0 included). The the Slurm controller schedulers of this release are
+`release-3.2.5/run_lvm_dap_rust_v325{,_bin}.pl` (job names `LVMRUST325_140_<id>` and
+`LVMRUST325_BIN_<id>`, directories `.../1.4.0-alpha{,-bin}/3.2.5/`). They were checked with `--dry-run` only: no
+3.2.5 production has been started. Older hosts use the private release runtime described in
 [deployment](deploy/README.md). The the Slurm controller planners generate
 binned and unbinned Slurm jobs that pass the production configuration.
 Binned jobs read only the Rust-binned SFrames
@@ -357,7 +383,7 @@ shared storage and node admission limits.
 | Cube reconstruction | The owner accepted scientific equivalence for independently reconstructed binned cubes 3489, 6101, 6109 and 9379. Across FLUX, IVAR, SKY, LSF and MASK, 99.9985665% of values were bit-identical. This acceptance is specific to reconstruction. |
 | Common-cube analysis | On the same Python-generated 3489 cube, 18,193 aligned numeric planes matched exactly and 526 decoded label planes matched. Five planes were excluded from numeric comparison because Rust lacked the Python unit metadata. The 6101 compact audit found zero value differences in 11,328 aligned numerical planes and five sampled MODEL profiles. All 261 decoded label planes matched. Full-profile, other common-cube and independent cube-to-DAP comparisons were not made. |
 | Simulation | The native CLI matched all five products from the saved seed-216 reference replay. Both FITS outputs had no finite FLUX or ERROR samples in this fixture. The paired comparison used the documented diagnostic overlay for Python 2.1.6. |
-| Production | Binned production with 3.2.4 runs on the Slurm controller through `release-3.2.4/large_run_v324_bin_cron.pl` (since 31 December 2026). |
+| Production | Binned production with 3.2.4 runs on the Slurm controller through `release-3.2.4/large_run_v324_bin_cron.pl` (since 31 December 2026). 3.2.5 is installed; its production has not been started. |
 | Unbinned inputs | The only paired unbinned runs are simulated frames of 215 fibres. They give similar recovery statistics, but the stellar velocities of a few fibres differ by up to 36 km/s, for a reason not traced. Real unbinned frames were not compared. |
 
 See the [scientific release plan](docs/SCIENTIFIC_VALIDATION_PLAN.md) and

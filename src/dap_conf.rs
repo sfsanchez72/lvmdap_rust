@@ -532,8 +532,25 @@ pub fn stage_a2(a: &mut StageA, env: &Env) -> Result<StageA2, String> {
             };
             hdr_flux.setitem(k, v).map_err(fe)?;
         }
-        if nx_range.is_some() || ny_range.is_some() { return Err("Unsupported: nx_range/ny_range header updates".into()); }
-        hdr_flux.setitem("NAXIS1", Value::Int(d.ncol as i64)).map_err(fe)?;
+        // load_LVM_rss: NAXIS1 = shape[1]; with nx_range, NAXIS1 = nx_range[1]-nx_range[0]+1 (Python's +1 kept) and
+        // CRVAL1 = CRVAL1 + nx_range[0]*CDELT1 (Python int/float arithmetic); the ny_range NAXIS2 value is
+        // overwritten below by dap.py's `hdr_flux['NAXIS2']=len(tab_PT)`.
+        let naxis1 = match nx_range {
+            None => d.ncol as i64,
+            Some((lo, hi)) => {
+                let crval = match (hdr_flux.get("CRVAL1"), hdr_flux.get("CDELT1")) {
+                    (Some(Value::Int(c)), Some(Value::Int(s))) => Value::Int(c + lo * s),
+                    (Some(Value::Int(c)), Some(Value::Float(s))) => Value::Float(*c as f64 + lo as f64 * s),
+                    (Some(Value::Float(c)), Some(Value::Int(s))) => Value::Float(c + (lo * s) as f64),
+                    (Some(Value::Float(c)), Some(Value::Float(s))) => Value::Float(c + lo as f64 * s),
+                    other => return Err(format!("Unsupported: CRVAL1/CDELT1 = {other:?}")),
+                };
+                hdr_flux.setitem("CRVAL1", crval).map_err(fe)?;
+                hi - lo + 1
+            }
+        };
+        let _ = ny_range;
+        hdr_flux.setitem("NAXIS1", Value::Int(naxis1)).map_err(fe)?;
         hdr_flux.setitem("NAXIS2", Value::Int(d.tab_pt.id.len() as i64)).map_err(fe)?;
     }
     let pt_full = d.tab_pt.clone();
@@ -765,6 +782,14 @@ fn pair_f(ns: &Ns, k: &str) -> Result<(Option<f64>, Option<f64>), String> {
 fn opt_f(ns: &Ns, k: &str) -> Result<Option<f64>, String> {
     match ns.get(k) { None | Some(PyVal::None) => Ok(None), Some(v) => Ok(Some(py_float(v)?)) }
 }
+/// Optional list of floats (null or missing: None).
+fn opt_f_list(ns: &Ns, k: &str) -> Result<Option<Vec<f64>>, String> {
+    match ns.get(k) {
+        None | Some(PyVal::None) => Ok(None),
+        Some(PyVal::List(l)) | Some(PyVal::Tuple(l)) => Ok(Some(l.iter().map(py_float).collect::<Result<_, _>>()?)),
+        Some(v) => Ok(Some(vec![py_float(v)?])),
+    }
+}
 fn opt_i(ns: &Ns, k: &str) -> Result<Option<i64>, String> {
     match ns.get(k) { None | Some(PyVal::None) => Ok(None), Some(v) => Ok(Some(crate::py_ns::py_int(v)?)) }
 }
@@ -802,11 +827,11 @@ pub fn adopt_args(ns: &Ns, argv0: &str) -> Result<crate::rss_adopt_fit::AdoptArg
     Ok(crate::rss_adopt_fit::AdoptArgs {
         fit, pm_fit_engine: ns.get("pm_fit_engine").map(crate::pyyaml_dump::py_str).transpose()?,
         bin_av: crate::py_ns::py_int(ns.attr("bin_AV")?)? as usize, n_mc: opt_i(ns, "N_MC")?, min_matches: opt_f(ns, "min_matches")?,
-        stellar_kinematics_method: ns.get("stellar_kinematics_method").map(crate::pyyaml_dump::py_str).transpose()?,
+        stellar_kinematics_method: Some(kinematics_method(ns)?),
         stellar_ratio_smooth_dw: opt_f(ns, "stellar_ratio_smooth_dw")?, stellar_grid_two_pass: opt_b(ns, "stellar_grid_two_pass")?,
         stellar_grid_detect_nsigma: opt_f(ns, "stellar_grid_detect_nsigma")?,
         stellar_grid_self_vel_range: ns.get("stellar_grid_self_vel_range").cloned(),
-        stellar_grid_self_sigma_range: ns.get("stellar_grid_self_sigma_range").cloned(), n_leg: opt_i(ns, "n_leg")?,
+        stellar_grid_self_sigma_range: ns.get("stellar_grid_self_sigma_range").cloned(), stellar_fourier_mdegree: opt_i(ns, "stellar_fourier_mdegree")?, stellar_hybrid_vel_range: opt_f(ns, "stellar_hybrid_vel_range")?, stellar_velocity_tolerance: opt_f(ns, "stellar_velocity_tolerance")?, stellar_kinematics_mask_lines: opt_f_list(ns, "stellar_kinematics_mask_lines")?, n_leg: opt_i(ns, "n_leg")?,
         smooth_method: ns.get("smooth_method").map(crate::pyyaml_dump::py_str).transpose()?, pm,
         label: ns.get("label").map(crate::pyyaml_dump::py_str).transpose()?,
         output_path: ns.get("output_path").map(crate::pyyaml_dump::py_str).transpose()?,
@@ -985,7 +1010,7 @@ pub fn stage_b(a: &mut StageA, d: &StageA2, env: &Env, run_seed: &mut crate::rng
     let mut lv_tracer = LvTracer::default();
     let lv_source = match ns.get("gas_prior_source") { None => String::new(), Some(v) => crate::pyyaml_dump::py_str(v)? };
     if lv_source == "LV" {
-        let method = match ns.get("stellar_kinematics_method") { None => "grid_self".to_string(), Some(v) => crate::pyyaml_dump::py_str(v)? };
+        let method = kinematics_method(ns)?;
         if method.to_lowercase() == "grid_self" {
             ns.set("stellar_kinematics_method", PyVal::Str("grid".into()));
             println!("# Stellar kinematics: LV analysis, grid_self -> grid (brightest-spectrum template)");
@@ -1052,7 +1077,8 @@ pub fn stage_b(a: &mut StageA, d: &StageA2, env: &Env, run_seed: &mut crate::rng
             };
             ns.set("redshift", saved_redshift.clone());
             if !z_bright.is_finite() { return Err("ValueError: non-finite redshift".into()); }
-            let half = ns.float_or("velocity_tolerance", 100.0)? / C_KMS;
+            // stellar_velocity_tolerance (Rust, owner 2027-01-01) replaces velocity_tolerance when set
+            let half = match opt_f(ns, "stellar_velocity_tolerance")? { Some(v) => v, None => ns.float_or("velocity_tolerance", 100.0)? } / C_KMS;
             let (r2, r3) = (redshift_at(ns, 2)?, redshift_at(ns, 3)?);
             // Python max(a, b) = b if b > a else a; min(a, b) = b if b < a else a
             let mut low = if z_bright - half > r2 { z_bright - half } else { r2 };
@@ -1139,7 +1165,11 @@ pub fn stage_b(a: &mut StageA, d: &StageA2, env: &Env, run_seed: &mut crate::rng
     let crate::rss_adopt_fit::AdoptResult { tab_rsp: tab_m_rsp, tab_coeffs: tab_m_coeffs, tab_elines: tab_m_elines, tab_pm: tab_m_pm, tab_fe: mut tab_m_fe,
                                             hdu, sps, pm_fit3d_bootstrap, .. } = *full;
     let sps = sps.ok_or("RuntimeError: the integrated fit returned no SPS")?;
-    let delta_z = ns.float_or("velocity_tolerance", 100.0)? / C_KMS;
+    // Rust addition (owner 2027-01-01, 3.2.5): `stellar_velocity_tolerance`, when set, replaces velocity_tolerance for
+    // this combined stellar/gas window (the LV refit of lvm-dap-clean-st-mw sets 500 km/s; the Python 2.1.6 refit keeps
+    // velocity_tolerance here, see docs/NOTE_PYTHON_stellar_velocity_tolerance_LV.md).
+    let stellar_vt = opt_f(ns, "stellar_velocity_tolerance")?;
+    let delta_z = match stellar_vt { Some(v) => v, None => ns.float_or("velocity_tolerance", 100.0)? } / C_KMS;
     let z_gas = d.z_gas;
     {
         let mut rz: Vec<PyVal> = match ns.attr("redshift")? { PyVal::List(l) => l.clone(), _ => unreachable!() };
@@ -1149,7 +1179,10 @@ pub fn stage_b(a: &mut StageA, d: &StageA2, env: &Env, run_seed: &mut crate::rng
         ns.set("redshift", PyVal::List(rz));
     }
     println!("# Combined stellar/gas redshift range: {} .. {} (tolerance={} km/s)", crate::npcompat::py_fixed(redshift_at(ns, 2)?, 8),
-             crate::npcompat::py_fixed(redshift_at(ns, 3)?, 8), crate::pyyaml_dump::py_str(&ns.get_or("velocity_tolerance", PyVal::Float(100.0)))?);
+             crate::npcompat::py_fixed(redshift_at(ns, 3)?, 8), match stellar_vt {
+                 Some(v) => format!("{} (stellar_velocity_tolerance)", crate::pyyaml_dump::py_str(&PyVal::Float(v))?),
+                 None => crate::pyyaml_dump::py_str(&ns.get_or("velocity_tolerance", PyVal::Float(100.0)))?,
+             });
     println!("### END RSP fitting the integrated spectrum ###");
     // strongest PM line
     let mut label_strongest_line = "Halpha_6562.85".to_string();
@@ -2016,7 +2049,13 @@ pub fn stage_e(a: &mut StageA, d: &mut StageA2, b: &mut StageB, env: &Env, run_s
         use std::sync::atomic::Ordering::Relaxed;
         let (done, failed) = (crate::stellar_grid::GRID_SELF_DONE.swap(0, Relaxed), crate::stellar_grid::GRID_SELF_FAILED.swap(0, Relaxed));
         if done + failed > 0 {
-            println!("# Stellar GRID_SELF summary: {done} of {} directly fitted spectra on the narrow grid, {failed} failed (first loop kept)", done + failed);
+            let m = kinematics_method(ns)?;
+            if m == "fourier" || m == "fourier_grid" {
+                println!("# Stellar {} summary: {done} of {} directly fitted spectra with the Fourier-LOSVD fit{}, {failed} failed (first loop kept)",
+                         m.to_uppercase(), done + failed, if m == "fourier_grid" { " and the narrow sigma grid" } else { "" });
+            } else {
+                println!("# Stellar GRID_SELF summary: {done} of {} directly fitted spectra on the narrow grid, {failed} failed (first loop kept)", done + failed);
+            }
         }
     }
     let mut fin = accs.into_iter().map(|mut x| x.finish()).collect::<Result<Vec<_>, _>>()?.into_iter();
@@ -3971,3 +4010,12 @@ fn gaia_star_clean(a: &StageA, d: &mut StageA2, env: &Env) -> Result<(), String>
     Ok(())
 }
 
+/// `stellar_kinematics_method` as Python 2.1.7 (tag 2.1.7.270101) reads it:
+/// `str(getattr(args, 'stellar_kinematics_method', None) or 'fourier').lower()`. A missing, null or empty entry is
+/// `fourier` (owner decision 2027-01-01; `grid_self` up to 3.2.4).
+fn kinematics_method(ns: &Ns) -> Result<String, String> {
+    Ok(match ns.get("stellar_kinematics_method") {
+        None | Some(PyVal::None) => "fourier".to_string(),
+        Some(v) => { let m = crate::pyyaml_dump::py_str(v)?; if m.is_empty() { "fourier".to_string() } else { m.to_lowercase() } }
+    })
+}

@@ -2,14 +2,21 @@ Validation and deployment
 =========================
 
 Release binaries are installed separately from the Python
-environment. The port is complete, and 3.2.4 is its final release. It is installed on all cluster hosts
-under ``~/.local/opt/lvmdap-rust/3.2.4`` with 3.2.3, 3.2.2, 3.2.1, 3.1.4, 3.1.3, 3.1.2, 3.1.1 and 3.1.0 kept for rollback. The
+environment. The port is complete, and 3.2.4 was its final release. Release 3.2.5 (1 January 2027) is installed on
+all cluster hosts under ``~/.local/opt/lvmdap-rust/3.2.5`` with 3.2.4, 3.2.3, 3.2.2, 3.2.1, 3.1.4, 3.1.3, 3.1.2, 3.1.1
+and 3.1.0 kept for rollback. The
 bundle includes ``lvm-dap-run``, ``lvm-dap-conf``, ``lvm-dap-clean-st-mw``,
 ``lvm-dap-yaml-set-z``, ``lvm-dap-pointing-type``, ``lvm-dap-sim``,
 ``lvm-dap-3dcube-gen`` and ``lvm-dap-bin-frame``.
 
 The production configuration uses the DESI RSP templates version 57 (``desi-rsp-hotstars/desi-d57ts-obs-cl-342.fits``
 and ``-36.fits``) since 31 December 2026; products made with version 48 must not be mixed with them.
+
+Release 3.2.5 measures the stellar velocity and dispersion of the directly fitted spectra with a fit in Fourier
+space (``stellar_kinematics_method: fourier``). The optional mask of 17 further nebular lines in that fit
+(``stellar_kinematics_mask_lines``, same rule and lines as Python 2.1.7) is off in the survey configuration,
+since it did not improve the observed frames. Its the Slurm controller schedulers are
+``release-3.2.5/run_lvm_dap_rust_v325{,_bin}.pl`` (``LVMRUST325_BIN_<id>``), checked with ``--dry-run`` only.
 
 The binned production with 3.2.4 runs on the Slurm controller through ``release-3.2.4/large_run_v324_bin_cron.pl``,
 which submits ``run_lvm_dap_rust_v324_bin.pl`` jobs (``LVMRUST324_BIN_<id>``). The 3.2.4 build writes its

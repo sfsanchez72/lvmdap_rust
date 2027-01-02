@@ -4,6 +4,54 @@ Versions of the Rust port of LVM-DAP. Each version is a git tag (`vX.Y.Z`) (deve
 published tag is never moved, and later changes take a new version. Every difference from the Python pipeline is
 listed with its evidence in [port/discrepancies.md](port/discrepancies.md).
 
+## 3.2.5 (2027-01-01)
+
+- Production default (owner decision 2027-01-01): `stellar_kinematics_method: fourier` in the survey configuration
+  (`lvm-dap_SN5_general_3.1.0.yaml`). The stellar velocity and dispersion of the directly fitted spectra, and through
+  the FIT3D fit with fixed kinematics their stellar populations, change with respect to 3.2.4. A missing, null or
+  empty entry also selects `fourier`, as in Python 2.1.7 (tag 2.1.7.270101). In the simulations of the paper (S/N 20) the velocity rms of the
+  directly fitted spectra drops from 71 to 15 km/s (sigma* 12-199 km/s) and from 21 to 9 km/s (sigma* 3-28 km/s);
+  sigma* has a positive bias of about +10 to +30 km/s, mostly due to gas emission lines that the strong-line mask
+  leaves in the fit window (Python 2.1.7 test: +21.6 km/s with the strong-line mask, -5.5 km/s with all the injected
+  lines masked), and sigma* below about 40 km/s (one pixel of the fit) is not resolved.
+- Optional extra line mask in the stellar kinematics, off in the survey configuration (owner decision 2027-01-01;
+  note for Python docs/NOTE_PYTHON_stellar_kinematics_mask_lines.md): new key `stellar_kinematics_mask_lines`, rest wavelengths masked
+  at +-3 LSF around `r (1 + z)` for the line-mask redshift and for `z_gas_input`, in the `grid_self`, `fourier` and
+  `fourier_grid` step (also in the LV refit). null = no change, and the survey configuration keeps null. The
+  YAML comment gives the 17 H I, He I, [Ne III] and [S II] lines of `emission_lines_long_list.LVM` inside
+  3750-4200 Å of Python 2.1.7 (5bab2b3, same rule) for bright nebular fields. Binned Rosette simulation, S/N 20, 109 spectra, `fourier`, simulated without Ca II emission, with the first
+  13-line list (the same lines without H epsilon, He I 4009 and [S II] 4069, 4076):
+  velocity slope 1.16 -> 1.00, rms 51.0 -> 15.2 km/s, |dv*| > 50 km/s 40 -> 0 spectra, sigma* robust scatter
+  41.3 -> 22.3 km/s, sigma* at the limit 27 -> 6. The joint simulators no longer put Ca II H and K in emission (an
+  artefact of the reference-DAP gas fluxes). On the four binned observed frames the 17-line mask did not improve
+  the kinematics: in IC 1613 (3489) the median v* moved from -239 to -274 km/s (systemic -234), in the LMC (9379,
+  58 direct fits) from 265.5 to 258.6 km/s (Gaia mean 279) with a larger scatter (56 -> 62 km/s). The gain in the
+  simulations probably comes from lines injected from DAP gas fluxes that contain residuals of the stellar
+  subtraction (owner), so the mask stays off.
+
+- Stellar kinematics (owner decision of 2027-01-01; transcribed in Python 2.1.7, d188f34): two new values of
+  `stellar_kinematics_method` for the directly fitted spectra, at the point where grid_self runs. `fourier` fits v*
+  and sigma* directly: the `rsp-nl-file` templates, rebinned to ln(lambda), are convolved with a Gaussian line-of-sight
+  velocity distribution through its analytic Fourier transform (valid below one pixel), the weights are non-negative
+  least squares at every step, a multiplicative Legendre polynomial (`stellar_fourier_mdegree`, default 4) absorbs the
+  continuum shape, and v* and sigma* are bounded by the redshift window and the sigma* limits. It implements the method
+  of Cappellari & Emsellem (2004) and Cappellari (2017) from the papers; it contains no code of pPXF. `fourier_grid`
+  keeps the Fourier v* and takes sigma* from the grid_self grid with its velocity axis centred on it
+  (`stellar_hybrid_vel_range`, default 5 km/s). In both, FIT3D is then repeated with the two values fixed, as for
+  grid_self. Simulations with known input: see the manuscript appendix.
+- Stellar velocity window of the Local Volume refit (owner decision of 2027-01-01; note for Python
+  docs/NOTE_PYTHON_stellar_velocity_tolerance_LV.md): the refit written by `lvm-dap-clean-st-mw` widens the redshift
+  range and the gas map to +-500 km/s, but the stellar velocities were still held within +-`velocity_tolerance`
+  (150 km/s) of the integrated stellar/gas velocities, in the combined window and in the `grid` search, which is not
+  re-centred per fibre (NGC 1365: 1340-1772 km/s for every fibre). New key `stellar_velocity_tolerance` (unset =
+  `velocity_tolerance`) replaces `velocity_tolerance` in those places only; the refit sets 500 km/s. Stellar
+  velocities of LV galaxies change where a fibre lies more than about 150 km/s from the integrated velocity.
+- `nx_range` and `ny_range` (as Python 2.1.6 `load_LVM_rss` and `dap.py`): a YAML with a spectral or spectrum range,
+  the usual way to make a quick run on a few spectra, stopped with `Unsupported: nx_range/ny_range header updates`.
+  The header is now updated as in Python: `NAXIS1 = nx_range[1] - nx_range[0] + 1` and
+  `CRVAL1 = CRVAL1 + nx_range[0] * CDELT1`; `NAXIS2` is the number of spectra of the position table. Reported by the
+  preparation of the MWM-LVM tutorials (note of 2026-12-31).
+
 ## 3.2.4 (2026-12-31)
 
 - `lvm-dap-yaml-edit --help` lists the override syntax (`--KEY=VALUE`, `--A.B`, `--KEY[i]`) and an example after

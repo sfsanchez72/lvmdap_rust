@@ -3536,3 +3536,37 @@ Map fonts (same decision): the title, axis labels and tick labels of the Rizzma 
   adds an "overrides" section (`--KEY=VALUE` / `--KEY VALUE` read as YAML, `--A.B` nested keys, `--KEY[i]` list items,
   `--create-missing`) and an example. Only the help differs; parsing, messages, errors and exit codes are those of
   Python. Reason: an independent install found the help showed only `--create-missing`, not the override syntax.
+- Stellar velocity window of the LV refit (1 Jan 2027, owner; 3.2.5 candidate; note for Python in
+  docs/NOTE_PYTHON_stellar_velocity_tolerance_LV.md): new YAML key `stellar_velocity_tolerance` (km/s; unset =
+  `velocity_tolerance`) replaces `velocity_tolerance` in the LV tracer window (dap.py 752), the combined stellar/gas
+  window (dap.py 835-839) and the half width of the `grid` stellar search (dap_core.py 7958), and nowhere else.
+  `lvm-dap-clean-st-mw` writes 500 km/s into the refit YAML (unless the YAML already sets it), matching the +-500 km/s of
+  the redshift range and gas map of that pass. Python 2.1.6 keeps 150 km/s there, so LV refit stellar velocities differ
+  where a fibre lies more than about 150 km/s from the integrated stellar/gas velocity (e.g. NGC 1365 window
+  1340-1772 km/s in 2.1.6 / 3.2.4).
+- `stellar_kinematics_method: fourier` and `fourier_grid` (1 Jan 2027, owner; 3.2.5; transcribed in Python 2.1.7, d188f34):
+  src/stellar_fourier.rs, an independent implementation from the published equations of the penalized pixel fitting
+  method (Cappellari & Emsellem 2004; analytic Fourier transform of the Gaussian LOSVD, Cappellari 2017), without
+  code of pPXF (its licence forbids redistribution). For the directly fitted spectra, at the point of grid_self:
+  `fourier` fits v* and sigma* (36 non-linear templates, NNLS weights, multiplicative Legendre polynomial of degree
+  `stellar_fourier_mdegree`, default 4, bounds from the redshift window and the sigma* limits); `fourier_grid` keeps
+  the Fourier v* and takes sigma* from the grid_self grid with its velocity axis centred on that v* (half width
+  `stellar_hybrid_vel_range`, default 5 km/s, no shifts). FIT3D is then repeated with both fixed, as for grid_self.
+  Default stays grid_self.
+
+### Production default `stellar_kinematics_method: fourier` (3.2.5, owner decision 2027-01-01)
+
+- The survey configuration `deploy/lvm-dap_SN5_general_3.1.0.yaml` selects `fourier` (it selected `grid_self` up to
+  3.2.4), and a missing, null or empty entry also means `fourier`, as in Python 2.1.7 tag 2.1.7.270101
+  (`dap_core.py` 7933, `_cmdline/dap.py` 716). Against the pinned Python 2.1.6 the production stellar kinematics of
+  the directly fitted spectra differ; Python 2.1.7 has the same method (agreement within 0.06 km/s in v*). Spectra below SN_CUT_ST and the integrated fit are
+  not affected. The LV refit keeps `fourier` (only `grid_self` is turned into `grid` there).
+
+### Extra stellar-kinematics line mask `stellar_kinematics_mask_lines` (3.2.5, owner decision 2027-01-01)
+
+- New YAML key; null, missing or empty changes nothing, so the pinned 2.1.6 comparisons are unaffected with it
+  unset. The survey configuration keeps null (owner decision 2027-01-01, after the observed-frame test); the
+  optional list is the 17 H I, He I, [Ne III] and [S II] lines of Python 2.1.7 (5bab2b3). Masked pixels: |w - r (1 + z)| <= 3 LSF, z = line-mask redshift and z_gas_input, added to the mask of
+  the grid_self/fourier/fourier_grid step only. Differs from pinned Python 2.1.6 (no such key); Python 2.1.7 (5bab2b3)
+  has the same key, rule and list, and is asked to keep it off by default as well
+  (docs/NOTE_PYTHON_stellar_kinematics_mask_lines.md).

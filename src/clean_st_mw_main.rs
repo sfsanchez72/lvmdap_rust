@@ -534,6 +534,12 @@ fn run(prog: &str, argv: &[String], env: &Env) -> Result<i64, Fail> {
     dict_set(&mut yaml_config, "gas_prior_source", PyVal::Str("LV".into()));
     dict_set(&mut yaml_config, "gas_prior_redshift", PyVal::Float(z));
     dict_set(&mut yaml_config, "gas_map_velocity_half_range_kms", PyVal::Float(500.0));
+    // Rust addition (owner 2027-01-01, 3.2.5): the stellar velocity window of the LV refit follows the +-500 km/s of
+    // this pass (Python 2.1.6 keeps velocity_tolerance, 150 km/s in the survey YAML; note for Python in
+    // docs/NOTE_PYTHON_stellar_velocity_tolerance_LV.md). A value already in the YAML is kept.
+    if matches!(dict_get(&yaml_config, "stellar_velocity_tolerance"), None | Some(PyVal::None)) {
+        dict_set(&mut yaml_config, "stellar_velocity_tolerance", PyVal::Float(500.0));
+    }
     dict_set(&mut yaml_config, "auto_z_min", PyVal::Float(z - hw));
     dict_set(&mut yaml_config, "auto_z_max", PyVal::Float(z + hw));
     let red1 = match dict_get(&yaml_config, "redshift") { Some(PyVal::List(l)) => l.get(1).cloned().ok_or("IndexError: list index out of range")?, _ => return Err("KeyError: 'redshift'".into()) };

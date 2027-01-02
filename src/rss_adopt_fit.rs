@@ -83,6 +83,19 @@ pub struct AdoptArgs {
     /// `getattr(args, 'stellar_grid_self_vel_range', None)` / `..._sigma_range` (raw; None: unset or null).
     pub stellar_grid_self_vel_range: Option<crate::pyyaml_dump::PyVal>,
     pub stellar_grid_self_sigma_range: Option<crate::pyyaml_dump::PyVal>,
+    /// Rust only (3.2.5): YAML `stellar_fourier_mdegree`, degree of the multiplicative Legendre polynomial of the
+    /// `fourier` method (None: 4).
+    pub stellar_fourier_mdegree: Option<i64>,
+    /// Rust only (3.2.5): YAML `stellar_hybrid_vel_range`, half width (km/s) of the velocity axis of the `fourier_grid`
+    /// sigma* grid around the Fourier v* (None: 5).
+    pub stellar_hybrid_vel_range: Option<f64>,
+    /// Rust only (owner 2027-01-01, 3.2.5): YAML `stellar_velocity_tolerance` (km/s), half width of the stellar `grid`
+    /// velocity search; None: `velocity_tolerance`. The LV refit of lvm-dap-clean-st-mw writes 500.
+    pub stellar_velocity_tolerance: Option<f64>,
+    /// Rust only (owner 2027-01-01, 3.2.5 test option): YAML `stellar_kinematics_mask_lines`, rest wavelengths (A) of
+    /// extra lines masked in the grid_self/fourier/fourier_grid step, at the stellar and gas redshifts with the width of
+    /// the catalogue prior mask. null (default) changes nothing.
+    pub stellar_kinematics_mask_lines: Option<Vec<f64>>,
     pub n_leg: Option<i64>,
     /// `getattr(args, 'smooth_method', 'spline')` (also present in `fit.resid` when set).
     pub smooth_method: Option<String>,
@@ -634,7 +647,8 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
 
     struct Kin { z: f64, e_z: f64, sigma: f64, e_sigma: f64 }
     let mut nnls_kin: Option<Kin> = None;
-    let method = args.stellar_kinematics_method.clone().unwrap_or_else(|| "grid_self".into()).to_lowercase();
+    // Owner 2027-01-01 (Python 2.1.7.270101): fourier when the entry is missing, null or empty.
+    let method = args.stellar_kinematics_method.clone().filter(|m| !m.is_empty()).unwrap_or_else(|| "fourier".into()).to_lowercase();
     if matches!(method.as_str(), "nnls" | "grid") && direct_kinematics && !adopting {
         let attempt = (|| -> Result<(Kin, f64, bool, bool, Vec<f64>), String> {
             let (_, _, mut s_low, mut s_high) = stellar_sigma_fallback(&settings(&sg));
@@ -651,7 +665,7 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
             let z_range = if z_fit_step > 0.0 && z_fit_max > z_fit_min { (z_fit_min, z_fit_max) } else { (z_centre, z_centre) };
             let w_nl = match args.fit.w_range_nl { (Some(a), Some(b)) => (a, b), _ => return Err("TypeError: 'NoneType' object is not subscriptable".into()) };
             if method == "grid" {
-                let half_width = vt / C_KMS;
+                let half_width = args.stellar_velocity_tolerance.unwrap_or(vt) / C_KMS;
                 let g_lo = rs(2, &args).map_err(|_| "IndexError: list index out of range".to_string())?.f();
                 let g_hi = rs(3, &args).map_err(|_| "IndexError: list index out of range".to_string())?.f();
                 let mut low = if g_lo.is_finite() { let a = z_start - half_width; if g_lo > a { g_lo } else { a } } else { z_start - half_width };
@@ -812,12 +826,25 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
         };
         let grid_self_range = grid_half(&args.stellar_grid_self_vel_range)?;
         let grid_self_sigma = grid_half(&args.stellar_grid_self_sigma_range)?;
-        if method == "grid_self" && direct_kinematics && !o.fixed_stellar_redshift {
+        // Rust addition (owner 2027-01-01, 3.2.5): `fourier` measures (v*, sigma*) at the same point with the
+        // Fourier-LOSVD fit of stellar_fourier.rs over the non-linear templates; the rest of the chain is that of
+        // grid_self (FIT3D repeated with both fixed; any failure keeps the first loop).
+        // `fourier_grid` (owner 2027-01-01): v* from the Fourier-LOSVD fit; sigma* from the grid_self grid with its
+        // velocity axis centred on that v* (half width `stellar_hybrid_vel_range`, default 5 km/s, no shifts).
+        if (method == "grid_self" || method == "fourier" || method == "fourier_grid") && direct_kinematics && !o.fixed_stellar_redshift {
             let first: &StellarSynthesis = match own_sps.as_ref() { Some(s) => s, None => sps_master.as_deref().unwrap() };
             let attempt = (|| -> Result<(crate::stellar_grid::GridResult, f64, f64), String> {
                 let (_, _, s_low, s_high) = stellar_sigma_fallback(&settings(&sg));
-                let grid_bad: Vec<bool> = (0..n).map(|i| bad[i] || cmask.is_some_and(|c| c[i])
+                let mut grid_bad: Vec<bool> = (0..n).map(|i| bad[i] || cmask.is_some_and(|c| c[i])
                     || observed_line_mask.as_ref().is_some_and(|m| m[i])).collect();
+                if let Some(lines) = args.stellar_kinematics_mask_lines.as_ref().filter(|l| !l.is_empty()) {
+                    let mut extra = catalogue_prior_mask(wl, lsf, lines, z_line_mask);
+                    if let Some(zg) = o.z_gas_input.filter(|v| v.is_finite()) {
+                        let g = catalogue_prior_mask(wl, lsf, lines, zg);
+                        for i in 0..n { extra[i] |= g[i]; }
+                    }
+                    for i in 0..n { grid_bad[i] |= extra[i]; }
+                }
                 let (first_v, first_s) = (first.best_redshift.f() * C_KMS, first.best_sigma.f());
                 // template: the positive coeffs_ssp_MC times the flux models (as ccf_template_out)
                 let coefficients = &first.mc.coeffs_ssp_mc;
@@ -838,6 +865,31 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
                 let z_lo = rs(2, &args).map_err(|_| "IndexError: tuple index out of range".to_string())?.f();
                 let z_hi = rs(3, &args).map_err(|_| "IndexError: tuple index out of range".to_string())?.f();
                 let dw = match args.stellar_ratio_smooth_dw { Some(v) if v != 0.0 => v, _ => 5.0 };
+                if method == "fourier" || method == "fourier_grid" {
+                    let m = &first.models_nl_fit;
+                    let fm: Vec<f64> = match &m.flux_models {
+                        crate::pyfits::Pixels::F64(v) => v.clone(),
+                        crate::pyfits::Pixels::F32(v) => v.iter().map(|&x| x as f64).collect(),
+                        _ => return Err("Unsupported: integer RSP flux models".into()),
+                    };
+                    let f = crate::stellar_fourier::fit_stellar_kinematics_fourier(
+                        wl, flux, eflux, &grid_bad, (&m.wavelength, &fm), w_nl, first.best_redshift.f(), first_s,
+                        (z_lo, z_hi), (s_low, s_high), args.stellar_fourier_mdegree.unwrap_or(4).max(0) as usize)?;
+                    if method == "fourier" {
+                        let _ = (&template, lsf, dw, grid_self_range, grid_self_sigma);
+                        return Ok((f.grid, first_v, first_s));
+                    }
+                    let half = args.stellar_hybrid_vel_range.unwrap_or(5.0);
+                    let (g, _) = crate::stellar_grid::fit_stellar_kinematics_grid_self(
+                        wl, flux, eflux, lsf, &grid_bad, template.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice())),
+                        f.grid.z, f.grid.sigma, first.best_av.f(), w_nl, half, Some(grid_self_sigma),
+                        (z_lo, z_hi), (s_low, s_high), dw, 0)?;
+                    let mut h = f.grid;
+                    h.sigma = g.sigma;
+                    h.e_sigma = g.e_sigma;
+                    h.sigma_at_edge = g.sigma_at_edge;
+                    return Ok((h, first_v, first_s));
+                }
                 let (g, _shifts) = crate::stellar_grid::fit_stellar_kinematics_grid_self(
                     wl, flux, eflux, lsf, &grid_bad, template.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice())),
                     first.best_redshift.f(), first_s, first.best_av.f(), w_nl, grid_self_range, Some(grid_self_sigma),
@@ -866,8 +918,8 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
             match outcome {
                 Ok((g, first_v, first_s, second)) => {
                     match own_sps.as_mut() { Some(s) => *s = second, None => *sps_master.as_deref_mut().unwrap() = second }
-                    println!("# Stellar GRID_SELF fiber {i_fib}: v={}+-{} km/s{}, sigma={}+-{} km/s{}; first loop v={}, sigma={}",
-                             pf(g.z * C_KMS, 1), pf(g.e_z * C_KMS, 1), if g.z_at_edge { " (edge)" } else { "" },
+                    println!("# Stellar {} fiber {i_fib}: v={}+-{} km/s{}, sigma={}+-{} km/s{}; first loop v={}, sigma={}",
+                             match method.as_str() { "fourier" => "FOURIER", "fourier_grid" => "FOURIER_GRID", _ => "GRID_SELF" }, pf(g.z * C_KMS, 1), pf(g.e_z * C_KMS, 1), if g.z_at_edge { " (edge)" } else { "" },
                              pf(g.sigma, 1), pf(g.e_sigma, 1), if g.sigma_at_edge { " (edge)" } else { "" },
                              pf(first_v, 1), pf(first_s, 1));
                     nnls_kin = Some(Kin { z: g.z, e_z: g.e_z, sigma: g.sigma, e_sigma: g.e_sigma });
@@ -876,7 +928,8 @@ pub fn fit_individual_rss_spectrum_or_adopt_result(wl: &[f64], flux: &[f64], efl
                 }
                 Err(e) => {
                     if e.starts_with("Unsupported") { return Err(refuse(e)); }
-                    println!("# Stellar GRID_SELF fiber {i_fib}: failed ({}); first loop kept", one_line(&e));
+                    println!("# Stellar {} fiber {i_fib}: failed ({}); first loop kept",
+                             match method.as_str() { "fourier" => "FOURIER", "fourier_grid" => "FOURIER_GRID", _ => "GRID_SELF" }, one_line(&e));
                     crate::stellar_grid::GRID_SELF_FAILED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 }
             }

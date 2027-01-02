@@ -162,6 +162,7 @@ pub mod fit3d_file_tools;
 pub mod fit3d_ssp;
 #[cfg(feature = "openblas64")]
 pub mod stellar_grid;
+pub mod stellar_fourier;
 pub mod ndimage_gauss;
 #[cfg(feature = "openblas64")]
 pub mod gaia_photometry;
